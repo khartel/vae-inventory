@@ -28,5 +28,9 @@
   "Select or create a business to start recording sales.": "Sélectionnez ou créez une entreprise pour commencer à enregistrer des ventes.",
   "Select or create a business to view reports.": "Sélectionnez ou créez une entreprise pour voir les rapports.",
   "Select or create a business to view stock movements.": "Sélectionnez ou créez une entreprise pour voir les mouvements de stock.",
-  "Create your first business to get started.": "Créez votre première entreprise pour commencer."
+  "Create your first business to get started.": "Créez votre première entreprise pour commencer.",
+  "Time zone": "Fuseau horaire",
+  "Select a time zone": "Sélectionnez un fuseau horaire",
+  "Decides which day 'today' is in reports.": "Détermine quel jour correspond à « aujourd'hui » dans les rapports.",
+  "Time zone is required": "Le fuseau horaire est requis"
 }

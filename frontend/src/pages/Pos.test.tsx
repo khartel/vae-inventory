@@ -5,12 +5,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import * as products from "@/services/product.service"
 import * as transactions from "@/services/transaction.service"
 import * as customers from "@/services/customer.service"
+import { ApiError } from "@/lib/api-client"
 import { formatMoney } from "@/lib/format"
+import { toast } from "sonner"
 import Pos from "./Pos"
 
 const auth = vi.hoisted(() => ({ activeBusinessId: "business-a", user: { role: "SUPERADMIN", businesses: [{ id: "business-a", role: "SUPERADMIN" }] } }))
 vi.mock("@/context/AuthContext", () => ({ useAuth: () => auth }))
-vi.mock("@/hooks/useActiveBusiness", () => ({ useActiveBusiness: () => ({ currency: "USD" }), useActiveBusinessRole: () => auth.user.role }))
+vi.mock("@/hooks/useActiveBusiness", () => ({ useActiveBusiness: () => ({ currency: "USD", timezone: "UTC" }), useActiveBusinessRole: () => auth.user.role }))
 vi.mock("@/services/product.service")
 vi.mock("@/services/transaction.service")
 vi.mock("@/services/customer.service")
@@ -183,4 +185,72 @@ test("treats exact cash as zero change when decimal quantities introduce floatin
   fireEvent.click(charge(0.3))
   await screen.findByText("Sale complete")
   expect(transactions.createTransaction).toHaveBeenCalledWith("business-a", expect.objectContaining({ amountTendered: 0.3 }))
+})
+
+test("keeps clientRequestId after failure and cart edit, shows safe-retry wording, and creates a new id after success", async () => {
+  setup()
+  await add()
+  await payment()
+
+  vi.mocked(transactions.createTransaction).mockRejectedValueOnce(new ApiError("Network Error", 0))
+  fireEvent.click(charge(10))
+  await waitFor(() => expect(transactions.createTransaction).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(charge(10)).toBeEnabled())
+  const firstId = vi.mocked(transactions.createTransaction).mock.calls[0][1].clientRequestId
+  expect(firstId).toBeTruthy()
+  expect(toast.error).toHaveBeenCalledWith(expect.stringContaining(`Charge ${formatMoney(10, "USD")}`))
+  expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("not be recorded twice"))
+
+  vi.mocked(transactions.createTransaction).mockRejectedValueOnce(new ApiError("Server Error", 500))
+  fireEvent.click(charge(10))
+  await waitFor(() => expect(transactions.createTransaction).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(charge(10)).toBeEnabled())
+  expect(vi.mocked(transactions.createTransaction).mock.calls[1][1].clientRequestId).toBe(firstId)
+  expect(toast.error).toHaveBeenLastCalledWith(expect.stringContaining(`Charge ${formatMoney(10, "USD")}`))
+
+  fireEvent.click(screen.getByRole("button", { name: "Back to basket" }))
+  fireEvent.click(screen.getByRole("button", { name: "Increase quantity of Test soap" }))
+  await payment()
+  fireEvent.click(charge(20))
+  await screen.findByText("Sale complete")
+  expect(vi.mocked(transactions.createTransaction).mock.calls[2][1].clientRequestId).toBe(firstId)
+
+  fireEvent.click(screen.getByRole("button", { name: "New sale" }))
+  await add()
+  await payment()
+  fireEvent.click(charge(10))
+  await screen.findByText("Sale complete")
+  const nextId = vi.mocked(transactions.createTransaction).mock.calls[3][1].clientRequestId
+  expect(nextId).toBeTruthy()
+  expect(nextId).not.toBe(firstId)
+})
+
+test("on 409 conflict shows message, refreshes sales and products, opens Recent sales, keeps cart and rotates id", async () => {
+  setup()
+  await add()
+  await payment()
+
+  const conflictMessage = "This sale was already recorded with different details. Check recent sales before trying again."
+  vi.mocked(transactions.createTransaction).mockRejectedValueOnce(new ApiError(conflictMessage, 409))
+
+  fireEvent.click(charge(10))
+  await waitFor(() => expect(transactions.createTransaction).toHaveBeenCalledTimes(1))
+  const conflictId = vi.mocked(transactions.createTransaction).mock.calls[0][1].clientRequestId
+  expect(conflictId).toBeTruthy()
+  expect(toast.error).toHaveBeenCalledWith(conflictMessage)
+
+  const history = await screen.findByRole("dialog", { name: "Recent sales" })
+  await waitFor(() => expect(products.getProducts).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(transactions.getTransactions).toHaveBeenCalled())
+
+  fireEvent.click(within(history).getByRole("button", { name: "Close" }))
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Recent sales" })).not.toBeInTheDocument())
+
+  expect(charge(10)).toBeEnabled()
+  fireEvent.click(charge(10))
+  await screen.findByText("Sale complete")
+
+  const rotatedId = vi.mocked(transactions.createTransaction).mock.calls[1][1].clientRequestId
+  expect(rotatedId).toBeTruthy()
+  expect(rotatedId).not.toBe(conflictId)
 })

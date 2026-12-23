@@ -1,10 +1,70 @@
+const { createHash } = require("node:crypto");
 const prisma = require("../utils/prisma");
 const AppError = require("../utils/AppError");
 const { recordAudit } = require("../utils/auditLog");
 const { computeCreditStats, withCreditStats } = require("../utils/creditBalance");
-const { withTransactionCostVisibility } = require("../utils/transactionResponse");
-const { startOfDay, endOfDay, startOfWeek, startOfMonth } = require("date-fns");
-const { parseCalendarDate } = require("../utils/parseDate");
+const {
+  withTransactionCostVisibility,
+  stripTransactionInternalFields,
+} = require("../utils/transactionResponse");
+const {
+  getBusinessTimezone,
+  startOfBusinessDay,
+  endOfBusinessDay,
+  getBusinessSummaryBounds,
+} = require("../utils/businessTime");
+
+const IDEMPOTENT_SALE_CONFLICT_MESSAGE =
+  "This sale was already recorded with different details. Check recent sales before trying again.";
+
+const hashSaleRequest = ({
+  performedById,
+  paymentMethod,
+  customerId,
+  customerName,
+  notes,
+  amountTendered,
+  items,
+}) => {
+  const canonical = {
+    performedById,
+    paymentMethod,
+    customerId: customerId ?? null,
+    customerName: customerName?.trim() || null,
+    notes: notes?.trim() || null,
+    amountTendered: amountTendered != null ? Number(amountTendered) : null,
+    items: (items || [])
+      .map((item) => ({
+        productId: item.productId,
+        quantitySold: Number(item.quantitySold),
+        unitPrice: Number(item.unitPrice),
+        discountPercent: item.discountPercent != null ? Number(item.discountPercent) : null,
+        unitLabel: item.unitLabel?.trim() || null,
+        unitQuantity: item.unitQuantity != null ? Number(item.unitQuantity) : null,
+      }))
+      .sort(
+        (a, b) =>
+          a.productId.localeCompare(b.productId) ||
+          a.quantitySold - b.quantitySold ||
+          a.unitPrice - b.unitPrice ||
+          (a.discountPercent ?? -1) - (b.discountPercent ?? -1) ||
+          (a.unitLabel ?? "").localeCompare(b.unitLabel ?? "") ||
+          (a.unitQuantity ?? -1) - (b.unitQuantity ?? -1)
+      ),
+  };
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+};
+
+const shapeTransaction = (transaction, options) =>
+  withTransactionCostVisibility(withCreditStats(transaction), options);
+
+const resolveSaleReplay = (existing, requestHash, options = {}) => {
+  if (existing.requestHash !== requestHash) {
+    throw new AppError(IDEMPOTENT_SALE_CONFLICT_MESSAGE, 409);
+  }
+  options.onReplay?.();
+  return shapeTransaction(existing, options);
+};
 
 // Shared include shape so every read path (create/list/get-one) returns the
 // same structure, including the credit-payment history needed to compute
@@ -101,6 +161,7 @@ const lockTransaction = async (tx, transactionId, businessId) => {
 const createTransaction = async ({
   businessId,
   performedById,
+  clientRequestId,
   paymentMethod,
   customerId,
   customerName,
@@ -108,183 +169,223 @@ const createTransaction = async ({
   notes,
   amountTendered,
 }, options = {}) => {
-  // Get the primary warehouse for this business
-  const primaryWarehouse = await prisma.warehouse.findFirst({
-    where: {
-      businessId,
-      isPrimary: true,
-      deletedAt: null,
-    },
-  });
-
-  if (!primaryWarehouse) {
-    throw new AppError(
-      "No primary warehouse found. Please set a primary warehouse before making sales."
-    );
-  }
-
-  // Validate all items (existence, quantity/price sanity) up front.
-  const itemsWithDetails = await Promise.all(
-    items.map(async (item) => {
-      const product = await prisma.product.findFirst({
-        where: {
-          id: item.productId,
-          businessId,
-          deletedAt: null,
-        },
-      });
-
-      if (!product) {
-        throw new AppError(`Product not found: ${item.productId}`, 404);
-      }
-
-      if (item.quantitySold <= 0) {
-        throw new AppError(`Quantity for "${product.name}" must be greater than 0`);
-      }
-
-      if (item.unitPrice <= 0) {
-        throw new AppError(`Price for "${product.name}" must be greater than 0`);
-      }
-
-      return {
-        productId: item.productId,
-        productName: product.name,
-        productUnit: product.unit,
-        quantitySold: item.quantitySold,
-        unitPrice: item.unitPrice,
-        // Snapshotted so a later edit to the product's cost price never
-        // rewrites this sale's historical profit - same reasoning as
-        // productName/productUnit above. Null if the product has no cost
-        // price recorded (see report.service.js's computeCostProfit, which
-        // treats that as "unknown," never as a free/zero-cost item).
-        costPrice: product.costPrice,
-        subtotal: item.quantitySold * item.unitPrice,
-        discountPercent: item.discountPercent ?? null,
-        unitLabel: item.unitLabel ?? null,
-        unitQuantity: item.unitQuantity ?? null,
-      };
-    })
-  );
-
-  // Aggregate requested quantity per *product*, summing quantitySold across
-  // every line item for that product first - a sale can list the same product
-  // twice if it was rung up in two different pack sizes (e.g. "2 dozen" and
-  // "3 pcs" of the same item, via ProductUnit).
-  const totalRequestedByProduct = new Map();
-  for (const item of itemsWithDetails) {
-    totalRequestedByProduct.set(
-      item.productId,
-      (totalRequestedByProduct.get(item.productId) ?? 0) + item.quantitySold
-    );
-  }
-
-  const totalAmount = itemsWithDetails.reduce(
-    (sum, item) => sum + item.subtotal,
-    0
-  );
-
-  // Only CASH sales tender physical money that could warrant giving change;
-  // silently ignore it for TRANSFER/CREDIT rather than rejecting it, same as
-  // how customerName is silently optional outside CREDIT.
-  let changeGiven = null;
-  if (paymentMethod === "CASH" && amountTendered != null) {
-    if (amountTendered < totalAmount - 0.01) {
-      throw new AppError(
-        `Amount received (${amountTendered}) is less than the total (${totalAmount})`
-      );
-    }
-    changeGiven = Math.round((amountTendered - totalAmount) * 100) / 100;
-  }
-  const storedAmountTendered = paymentMethod === "CASH" ? (amountTendered ?? null) : null;
-
-  const trimmedCustomerName = customerName?.trim();
-
-  const transaction = await prisma.$transaction(async (tx) => {
-    // Atomically check sufficiency and decrement stock inside the transaction
-    // (sorted by productId to avoid lock-order deadlocks) so concurrent
-    // checkouts across registers can never drive stock negative.
-    for (const [productId, totalRequested] of [...totalRequestedByProduct.entries()].sort(([a], [b]) =>
-      a.localeCompare(b)
-    )) {
-      const deducted = await tx.warehouseStock.updateMany({
-        where: {
-          warehouseId: primaryWarehouse.id,
-          productId,
-          quantity: { gte: totalRequested },
-        },
-        data: {
-          quantity: { decrement: totalRequested },
-        },
-      });
-
-      if (deducted.count === 0) {
-        const stock = await tx.warehouseStock.findUnique({
-          where: {
-            warehouseId_productId: { warehouseId: primaryWarehouse.id, productId },
-          },
-        });
-        const { productName, productUnit } = itemsWithDetails.find((i) => i.productId === productId);
-        throw new AppError(
-          `Insufficient stock for "${productName}". ` +
-          `Available: ${stock ? stock.quantity : 0} ${productUnit}, ` +
-          `Requested: ${totalRequested} ${productUnit}`
-        );
-      }
-    }
-
-    // Resolve who the sale is attributed to. CREDIT requires an existing,
-    // real customer (never typed free-text, never auto-created) - see the
-    // JSDoc above. CASH/TRANSFER link to an existing customer on an exact
-    // (case-insensitive) name match, but no longer auto-create one on a miss.
-    let resolvedCustomerId = null;
-    let resolvedCustomerName = trimmedCustomerName || "Casual Customer";
-
-    if (paymentMethod === "CREDIT") {
-      const customer = await tx.customer.findFirst({
-        where: { id: customerId, businessId, deletedAt: null },
-      });
-      if (!customer) {
-        throw new AppError("Customer not found", 404);
-      }
-      resolvedCustomerId = customer.id;
-      resolvedCustomerName = customer.name;
-    } else if (trimmedCustomerName) {
-      const existingCustomer = await tx.customer.findFirst({
-        where: { businessId, deletedAt: null, name: { equals: trimmedCustomerName, mode: "insensitive" } },
-      });
-      resolvedCustomerId = existingCustomer?.id ?? null;
-    }
-
-    return tx.transaction.create({
-      data: {
-        businessId,
-        warehouseId: primaryWarehouse.id,
+  const normalizedRequestId = clientRequestId ?? null;
+  const requestHash = normalizedRequestId
+    ? hashSaleRequest({
         performedById,
-        customerId: resolvedCustomerId,
         paymentMethod,
-        totalAmount,
-        customerName: resolvedCustomerName,
+        customerId,
+        customerName,
         notes,
-        amountTendered: storedAmountTendered,
-        changeGiven,
-        items: {
-          create: itemsWithDetails.map((item) => ({
-            productId: item.productId,
-            quantitySold: item.quantitySold,
-            unitPrice: item.unitPrice,
-            costPrice: item.costPrice,
-            subtotal: item.subtotal,
-            discountPercent: item.discountPercent,
-            unitLabel: item.unitLabel,
-            unitQuantity: item.unitQuantity,
-          })),
-        },
-      },
+        amountTendered,
+        items,
+      })
+    : null;
+
+  if (normalizedRequestId) {
+    const existing = await prisma.transaction.findFirst({
+      where: { businessId, clientRequestId: normalizedRequestId },
       include: TRANSACTION_INCLUDE,
     });
-  });
+    if (existing) {
+      return resolveSaleReplay(existing, requestHash, options);
+    }
+  }
 
-  return withTransactionCostVisibility(withCreditStats(transaction), options);
+  try {
+    // Get the primary warehouse for this business
+    const primaryWarehouse = await prisma.warehouse.findFirst({
+      where: {
+        businessId,
+        isPrimary: true,
+        deletedAt: null,
+      },
+    });
+
+    if (!primaryWarehouse) {
+      throw new AppError(
+        "No primary warehouse found. Please set a primary warehouse before making sales."
+      );
+    }
+
+    // Validate all items (existence, quantity/price sanity) up front.
+    const itemsWithDetails = await Promise.all(
+      items.map(async (item) => {
+        const product = await prisma.product.findFirst({
+          where: {
+            id: item.productId,
+            businessId,
+            deletedAt: null,
+          },
+        });
+
+        if (!product) {
+          throw new AppError(`Product not found: ${item.productId}`, 404);
+        }
+
+        if (item.quantitySold <= 0) {
+          throw new AppError(`Quantity for "${product.name}" must be greater than 0`);
+        }
+
+        if (item.unitPrice <= 0) {
+          throw new AppError(`Price for "${product.name}" must be greater than 0`);
+        }
+
+        return {
+          productId: item.productId,
+          productName: product.name,
+          productUnit: product.unit,
+          quantitySold: item.quantitySold,
+          unitPrice: item.unitPrice,
+          // Snapshotted so a later edit to the product's cost price never
+          // rewrites this sale's historical profit - same reasoning as
+          // productName/productUnit above. Null if the product has no cost
+          // price recorded (see report.service.js's computeCostProfit, which
+          // treats that as "unknown," never as a free/zero-cost item).
+          costPrice: product.costPrice,
+          subtotal: item.quantitySold * item.unitPrice,
+          discountPercent: item.discountPercent ?? null,
+          unitLabel: item.unitLabel ?? null,
+          unitQuantity: item.unitQuantity ?? null,
+        };
+      })
+    );
+
+    // Aggregate requested quantity per *product*, summing quantitySold across
+    // every line item for that product first - a sale can list the same product
+    // twice if it was rung up in two different pack sizes (e.g. "2 dozen" and
+    // "3 pcs" of the same item, via ProductUnit).
+    const totalRequestedByProduct = new Map();
+    for (const item of itemsWithDetails) {
+      totalRequestedByProduct.set(
+        item.productId,
+        (totalRequestedByProduct.get(item.productId) ?? 0) + item.quantitySold
+      );
+    }
+
+    const totalAmount = itemsWithDetails.reduce(
+      (sum, item) => sum + item.subtotal,
+      0
+    );
+
+    // Only CASH sales tender physical money that could warrant giving change;
+    // silently ignore it for TRANSFER/CREDIT rather than rejecting it, same as
+    // how customerName is silently optional outside CREDIT.
+    let changeGiven = null;
+    if (paymentMethod === "CASH" && amountTendered != null) {
+      if (amountTendered < totalAmount - 0.01) {
+        throw new AppError(
+          `Amount received (${amountTendered}) is less than the total (${totalAmount})`
+        );
+      }
+      changeGiven = Math.round((amountTendered - totalAmount) * 100) / 100;
+    }
+    const storedAmountTendered = paymentMethod === "CASH" ? (amountTendered ?? null) : null;
+
+    const trimmedCustomerName = customerName?.trim();
+
+    const transaction = await prisma.$transaction(async (tx) => {
+      // Atomically check sufficiency and decrement stock inside the transaction
+      // (sorted by productId to avoid lock-order deadlocks) so concurrent
+      // checkouts across registers can never drive stock negative.
+      for (const [productId, totalRequested] of [...totalRequestedByProduct.entries()].sort(([a], [b]) =>
+        a.localeCompare(b)
+      )) {
+        const deducted = await tx.warehouseStock.updateMany({
+          where: {
+            warehouseId: primaryWarehouse.id,
+            productId,
+            quantity: { gte: totalRequested },
+          },
+          data: {
+            quantity: { decrement: totalRequested },
+          },
+        });
+
+        if (deducted.count === 0) {
+          const stock = await tx.warehouseStock.findUnique({
+            where: {
+              warehouseId_productId: { warehouseId: primaryWarehouse.id, productId },
+            },
+          });
+          const { productName, productUnit } = itemsWithDetails.find((i) => i.productId === productId);
+          throw new AppError(
+            `Insufficient stock for "${productName}". ` +
+            `Available: ${stock ? stock.quantity : 0} ${productUnit}, ` +
+            `Requested: ${totalRequested} ${productUnit}`
+          );
+        }
+      }
+
+      // Resolve who the sale is attributed to. CREDIT requires an existing,
+      // real customer (never typed free-text, never auto-created) - see the
+      // JSDoc above. CASH/TRANSFER link to an existing customer on an exact
+      // (case-insensitive) name match, but no longer auto-create one on a miss.
+      let resolvedCustomerId = null;
+      let resolvedCustomerName = trimmedCustomerName || "Casual Customer";
+
+      if (paymentMethod === "CREDIT") {
+        const customer = await tx.customer.findFirst({
+          where: { id: customerId, businessId, deletedAt: null },
+        });
+        if (!customer) {
+          throw new AppError("Customer not found", 404);
+        }
+        resolvedCustomerId = customer.id;
+        resolvedCustomerName = customer.name;
+      } else if (trimmedCustomerName) {
+        const existingCustomer = await tx.customer.findFirst({
+          where: { businessId, deletedAt: null, name: { equals: trimmedCustomerName, mode: "insensitive" } },
+        });
+        resolvedCustomerId = existingCustomer?.id ?? null;
+      }
+
+      return tx.transaction.create({
+        data: {
+          businessId,
+          warehouseId: primaryWarehouse.id,
+          performedById,
+          customerId: resolvedCustomerId,
+          paymentMethod,
+          totalAmount,
+          customerName: resolvedCustomerName,
+          notes,
+          amountTendered: storedAmountTendered,
+          changeGiven,
+          ...(normalizedRequestId && {
+            clientRequestId: normalizedRequestId,
+            requestHash,
+          }),
+          items: {
+            create: itemsWithDetails.map((item) => ({
+              productId: item.productId,
+              quantitySold: item.quantitySold,
+              unitPrice: item.unitPrice,
+              costPrice: item.costPrice,
+              subtotal: item.subtotal,
+              discountPercent: item.discountPercent,
+              unitLabel: item.unitLabel,
+              unitQuantity: item.unitQuantity,
+            })),
+          },
+        },
+        include: TRANSACTION_INCLUDE,
+      });
+    });
+
+    return shapeTransaction(transaction, options);
+  } catch (error) {
+    if (normalizedRequestId) {
+      const existing = await prisma.transaction.findFirst({
+        where: { businessId, clientRequestId: normalizedRequestId },
+        include: TRANSACTION_INCLUDE,
+      });
+      if (existing) {
+        return resolveSaleReplay(existing, requestHash, options);
+      }
+    }
+    throw error;
+  }
 };
 
 /**
@@ -336,16 +437,17 @@ const getTransactions = async ({
     where.paidAt = null;
   }
 
-  // Filter by date range
+  // Filter by date range in the business timezone
   if (startDate || endDate) {
+    const timeZone = await getBusinessTimezone(businessId);
     where.createdAt = {};
 
     if (startDate) {
-      where.createdAt.gte = startOfDay(parseCalendarDate(startDate));
+      where.createdAt.gte = startOfBusinessDay(startDate, timeZone);
     }
 
     if (endDate) {
-      where.createdAt.lte = endOfDay(parseCalendarDate(endDate));
+      where.createdAt.lte = endOfBusinessDay(endDate, timeZone);
     }
   }
 
@@ -426,7 +528,7 @@ const recordCreditPayment = async (transactionId, businessId, { amount, recorded
       where: { id: transactionId, businessId },
       include: {
         payments: true,
-        returns: { select: { refundMethod: true, refundAmount: true } },
+        returns: { select: { refundMethod: true, refundAmount: true, cashRefundAmount: true } },
       },
     });
 
@@ -493,12 +595,20 @@ const undoCreditPayment = async (transactionId, paymentId, businessId, actorId, 
     const payment = transaction.payments.find((entry) => entry.id === paymentId);
     if (!payment) throw new AppError("Payment not found", 404);
 
-    await tx.creditPayment.delete({ where: { id: paymentId } });
-
-    const { balanceDue } = computeCreditStats({
+    const remainingPayments = transaction.payments.filter((entry) => entry.id !== paymentId);
+    const { amountPaid: remainingPaid, cashRefunded, balanceDue } = computeCreditStats({
       ...transaction,
-      payments: transaction.payments.filter((entry) => entry.id !== paymentId),
+      payments: remainingPayments,
     });
+
+    if (Math.round((cashRefunded - remainingPaid) * 100) > 0) {
+      throw new AppError(
+        `Cannot undo this payment because ${cashRefunded} has already been refunded in cash`,
+        400
+      );
+    }
+
+    await tx.creditPayment.delete({ where: { id: paymentId } });
 
     const result = await tx.transaction.update({
       where: { id: transactionId },
@@ -608,7 +718,8 @@ const createReturn = async (transactionId, businessId, { items, refundMethod, re
     });
 
     const totalRefundAmount = Math.round(returnItems.reduce((sum, ri) => sum + ri.refundAmount, 0) * 100) / 100;
-    const { balanceDue } = computeCreditStats(transaction);
+    const { balanceDue, netPaid } = computeCreditStats(transaction);
+    let cashRefundAmount = 0;
 
     if (refundMethod === "CREDIT_BALANCE") {
       if (transaction.paymentMethod !== "CREDIT") {
@@ -617,9 +728,20 @@ const createReturn = async (transactionId, businessId, { items, refundMethod, re
       if (balanceDue <= 0) {
         throw new AppError("This sale is already fully paid — record a cash refund instead");
       }
-      if (totalRefundAmount > balanceDue + 0.01) {
+      const balanceReduction = Math.round(Math.min(totalRefundAmount, balanceDue) * 100) / 100;
+      const rawCashRefund = Math.round(Math.max(0, totalRefundAmount - balanceReduction) * 100) / 100;
+      if (rawCashRefund > netPaid + 0.01) {
         throw new AppError(
-          `This return (${totalRefundAmount}) is worth more than the outstanding balance (${balanceDue}) — record a cash refund instead`
+          `Cash refund remainder (${rawCashRefund}) cannot exceed the net amount paid (${netPaid})`
+        );
+      }
+      cashRefundAmount = rawCashRefund > netPaid ? netPaid : rawCashRefund;
+    } else if (refundMethod === "CASH" && transaction.paymentMethod === "CREDIT") {
+      if (totalRefundAmount > netPaid + 0.01) {
+        throw new AppError(
+          netPaid <= 0
+            ? "Cannot refund cash on an unpaid credit sale — reduce the credit balance instead"
+            : `Cash refund (${totalRefundAmount}) cannot exceed the net amount paid (${netPaid})`
         );
       }
     }
@@ -630,6 +752,7 @@ const createReturn = async (transactionId, businessId, { items, refundMethod, re
         transactionId,
         refundMethod,
         refundAmount: totalRefundAmount,
+        cashRefundAmount,
         reason,
         processedById,
         items: {
@@ -682,10 +805,14 @@ const createReturn = async (transactionId, businessId, { items, refundMethod, re
 
     // A CREDIT_BALANCE return that brings the balance to ~0 settles the
     // sale, same threshold/reasoning as recordCreditPayment.
+    const balanceReduction =
+      refundMethod === "CREDIT_BALANCE"
+        ? Math.round((totalRefundAmount - cashRefundAmount) * 100) / 100
+        : 0;
     const isNowSettled =
       refundMethod === "CREDIT_BALANCE" &&
       !transaction.paidAt &&
-      balanceDue - totalRefundAmount <= 0.01;
+      balanceDue - balanceReduction <= 0.01;
 
     const result = await tx.transaction.update({
       where: { id: transactionId },
@@ -703,6 +830,7 @@ const createReturn = async (transactionId, businessId, { items, refundMethod, re
       metadata: {
         transactionId,
         refundAmount: totalRefundAmount,
+        cashRefundAmount,
         refundMethod,
         itemCount: returnItems.length,
       },
@@ -725,19 +853,17 @@ const createReturn = async (transactionId, businessId, { items, refundMethod, re
  * @param {string} businessId
  * @returns {Promise<object>} `{ today, byEmployee, topProducts, weekly, monthly }`.
  */
-const getTransactionSummary = async (businessId, now = new Date()) => {
-  const today = startOfDay(now);
-  const endOfToday = endOfDay(now);
-
-  // Start of current week (Monday) — date-fns handles Sunday (getDay() === 0)
-  // properly instead of jumping forward to next Monday.
-  const weekStart = startOfWeek(now, { weekStartsOn: 1 });
-
-  // Start of current month
-  const monthStart = startOfMonth(now);
+const getTransactionSummary = async (businessId, now = new Date(Date.now())) => {
+  const timeZone = await getBusinessTimezone(businessId);
+  const {
+    todayStart: today,
+    todayEnd: endOfToday,
+    weekStart,
+    monthStart,
+  } = getBusinessSummaryBounds(now, timeZone);
 
   // Todays transactions
-  const todayTransactions = await prisma.transaction.findMany({
+  const rawTodayTransactions = await prisma.transaction.findMany({
     where: {
       businessId,
       createdAt: {
@@ -767,6 +893,7 @@ const getTransactionSummary = async (businessId, now = new Date()) => {
     },
     orderBy: { createdAt: "desc" },
   });
+  const todayTransactions = rawTodayTransactions.map(stripTransactionInternalFields);
 
   // Weekly total
   const weeklyTotal = await prisma.transaction.aggregate({

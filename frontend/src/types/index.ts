@@ -17,6 +17,8 @@ export interface BusinessSummary {
   country: string
   currency: string
   location: string
+  /** Resolved IANA time zone (e.g. "Africa/Lagos"); drives report dates. Never null. */
+  timezone: string
   receiptTitle: string
   receiptFooterNote: string
   receiptShowSignature: boolean

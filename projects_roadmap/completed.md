@@ -643,3 +643,16 @@ Follow-up cross-review and hardening pass in the same Codex session (`01a2080a-8
   - Frontend: `npm run build` (`tsc -b && vite build`) clean; `oxlint` 0 errors (14 warnings); Vitest **15/15 files passed, 61/61 tests passed** (19.7s).
   - Codex Turn 5 read-only cross-review sign-off: no remaining blockers found.
 - **Remaining pre-closure / deployment items**: no new schema migration added in this hardening batch (existing `20261123100000_add_stock_movement_batches` migration + `prisma generate` + backend restart remain deployment prerequisites); no commits or pushes performed; light/dark/mobile browser walkthrough of the updated Stock Movements UI and first GitHub Actions CI run after push remain to be completed.
+
+### Sales safety, refund limits, business timezones and rate limits (2026-12-23 — verified locally)
+
+Five fixes from a full codebase review. Code written by models inside Antigravity (Claude Sonnet 5.5 and Gemini Hydrogen for the frontend, Gemini Carbon for the backend), then reviewed, tested and browser-checked by Claude Code.
+
+- **Report dates**: Employee and Product reports defaulted to the last day of the previous month in UTC+1 because of `toISOString()`. All calendar defaults now come from `frontend/src/lib/business-date.ts` in the active business's zone.
+- **Business timezone**: new nullable `Business.timezone`, resolved at read time by `backend/src/utils/businessTime.js` (stored value, else the country's only zone, else UTC). Reports, dashboard summary, sales filters and stock-movement filters no longer use the server's clock zone. Editable in the create/edit business dialogs. Added `@date-fns/tz`; removed the unused `parseDate.js`.
+- **No duplicate sales on retry**: the register sends a `clientRequestId` per ticket. The same request replays the original sale (200) with no second stock deduction, including when two copies race or stock covers only one. Changed details return 409 and the register opens Recent sales.
+- **Refund limits on credit sales**: see ADR-25. Adds `Return.cashRefundAmount`. Undoing a payment is refused if it would leave less paid in than was refunded in cash.
+- **Rate limits**: 1,000 requests per 15 minutes per logged-in user, 300 per IP otherwise (previously 100 per IP for everyone). 429s are JSON. Login and forgot-password limits are unchanged. A 429, 5xx or network error on `/auth/me` now shows a retry screen; only a 401 sends the user to login.
+- **Migration**: `20261223120000_sales_safety_and_timezone`, additive only. Applied to the local test database, **not** the development or demo databases.
+- **Verification**: backend Jest 16 suites / 118 tests; date tests also pass with the server in `America/New_York`. Frontend 18 files / 75 tests, `tsc`, lint and production build clean. Headless-browser walkthrough against a disposable database: dropped response then retry recorded one sale with correct stock; return split, cash cap, report ranges, timezone edit and 429 recovery all confirmed, with dark-mode and mobile screenshots.
+- **Known limits**: retry protection lasts as long as the register page stays open; reloading and re-entering a sale creates a new one. Returns already recorded under the old rule are unchanged.

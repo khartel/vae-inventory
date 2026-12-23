@@ -9,6 +9,7 @@ import type { WeeklyReport } from "@/services/report.service"
 import { useAuth } from "@/context/AuthContext"
 import { useActiveBusiness } from "@/hooks/useActiveBusiness"
 import { formatDate, formatMoney } from "@/lib/format"
+import { todayIso } from "@/lib/business-date"
 import { downloadCsv } from "@/lib/csv"
 import { downloadPdfReport } from "@/lib/pdf"
 import { EmptyState } from "@/components/EmptyState"
@@ -17,12 +18,6 @@ import { DownloadMenu } from "@/components/reports/DownloadMenu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CalendarRange } from "lucide-react"
 import { useTranslation } from "react-i18next"
-
-// Today's date as YYYY-MM-DD, used as the default value for the date picker (any day
-// within the desired week can be picked; the backend resolves the containing week).
-function todayIso() {
-  return new Date().toISOString().slice(0, 10)
-}
 
 // Builds CSV rows for the "Items sold" export: per-product quantity/revenue plus a total row.
 function itemsSoldCsvRows(report: WeeklyReport, currency: string) {
@@ -75,7 +70,9 @@ export function WeeklyReportTab() {
   const { activeBusinessId } = useAuth()
   const activeBusiness = useActiveBusiness()
   const currency = activeBusiness?.currency ?? "USD"
-  const [date, setDate] = useState(todayIso)
+  const timeZone = activeBusiness?.timezone
+  // Any day within the desired week can be picked; the backend resolves the containing week.
+  const [date, setDate] = useState(() => todayIso(timeZone))
 
   const query = useQuery({
     queryKey: ["report-weekly", activeBusinessId, date],
@@ -158,7 +155,7 @@ export function WeeklyReportTab() {
         { label: "Items sold", items: [{ label: "CSV", onClick: downloadItemsCsv }, { label: "PDF", onClick: downloadItemsPdf }] },
         { label: "Full report", items: [{ label: "CSV", onClick: downloadFullCsv }, { label: "PDF", onClick: downloadFullPdf }] },
       ]} />
-    }><ReportDateField label="Week containing" value={date} onChange={setDate} /><Button variant="ghost" size="sm" onClick={() => setDate(todayIso())}>{t("This week")}</Button></ReportToolbar>
+    }><ReportDateField label="Week containing" value={date} onChange={setDate} /><Button variant="ghost" size="sm" onClick={() => setDate(todayIso(timeZone))}>{t("This week")}</Button></ReportToolbar>
   )
   if (!date) return <div className="report-view">{dateControls}<p className="report-date-error">{t("Select a date to view this report.")}</p></div>
   if (query.isLoading) return <div className="report-view">{dateControls}<Skeleton className="h-64 rounded-xl" /></div>

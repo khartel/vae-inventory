@@ -23,6 +23,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import { TimezoneSelect } from "@/components/businesses/TimezoneSelect"
 
 // Validation for the edit-business form (same shape as create, minus country which isn't editable here).
 const schema = z.object({
@@ -30,6 +31,7 @@ const schema = z.object({
   phone: z.string().refine(isValidPhoneNumber, "Enter a valid phone number"),
   email: z.string().email("Invalid email address").optional().or(z.literal("")),
   location: z.string().trim().min(1, "Location is required"),
+  timezone: z.string().min(1, "Time zone is required"),
 })
 
 type FormValues = z.infer<typeof schema>
@@ -54,6 +56,8 @@ export function EditBusinessDialog({ business }: { business: BusinessListItem })
     register,
     control,
     handleSubmit,
+    watch,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -62,6 +66,7 @@ export function EditBusinessDialog({ business }: { business: BusinessListItem })
       phone: business.phone,
       email: business.email ?? "",
       location: business.location,
+      timezone: business.timezone,
     },
   })
 
@@ -70,6 +75,8 @@ export function EditBusinessDialog({ business }: { business: BusinessListItem })
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["businesses"] })
       queryClient.invalidateQueries({ queryKey: ["business", business.id] })
+      // The session's businesses carry the time zone that reports use.
+      queryClient.invalidateQueries({ queryKey: ["auth", "me"] })
       toast.success(t("Business updated"))
       setOpen(false)
     },
@@ -124,6 +131,12 @@ export function EditBusinessDialog({ business }: { business: BusinessListItem })
             <Input id={`edit-biz-location-${business.id}`} {...register("location")} />
             {errors.location?.message && <p className="text-xs text-destructive">{t(errors.location.message)}</p>}
           </div>
+
+          <TimezoneSelect
+            id={`edit-biz-timezone-${business.id}`}
+            value={watch("timezone")}
+            onChange={(value) => setValue("timezone", value, { shouldValidate: true, shouldDirty: true })}
+          />
 
           <DialogFooter>
             <Button type="submit" disabled={isSubmitting}>

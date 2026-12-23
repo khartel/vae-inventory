@@ -1,7 +1,7 @@
 const prisma = require("../src/utils/prisma");
 const { getTransactionSummary } = require("../src/services/transaction.service");
 const { getPrimaryClientUrl, welcomeEmailHtml } = require("../src/utils/email.utils");
-const { parseCalendarDate } = require("../src/utils/parseDate");
+const { getBusinessDayBounds } = require("../src/utils/businessTime");
 const { app, request, createSuperAdminWithBusiness } = require("./helpers");
 
 describe("Soft-delete filtering, dates, email links, product clearing, and proxy setup", () => {
@@ -96,7 +96,7 @@ describe("Soft-delete filtering, dates, email links, product clearing, and proxy
       .send({ name: "Flour", unit: "kg", price: 25 });
 
     // Seed a Wednesday transaction in the week of Mon 2026-11-16 .. Sun 2026-11-22
-    const wednesday = new Date(2026, 10, 18, 12, 0, 0);
+    const wednesday = new Date("2026-11-18T12:00:00.000Z");
     await prisma.transaction.create({
       data: {
         businessId,
@@ -119,14 +119,14 @@ describe("Soft-delete filtering, dates, email links, product clearing, and proxy
       },
     });
 
-    // Evaluate summary on Sunday 2026-11-22 (getDay() === 0)
-    const sunday = new Date(2026, 10, 22, 15, 0, 0);
+    // Evaluate summary on Sunday 2026-11-22 in business timezone (Africa/Lagos)
+    const sunday = new Date("2026-11-22T15:00:00.000Z");
     const summary = await getTransactionSummary(businessId, sunday);
     expect(summary.weekly.totalAmount).toBe(125);
     expect(summary.weekly.transactionCount).toBe(1);
   });
 
-  test("handles multi-origin CLIENT_URL, escapes welcome HTML, and parses YYYY-MM-DD as local calendar date", () => {
+  test("handles multi-origin CLIENT_URL, escapes welcome HTML, and parses YYYY-MM-DD in the business timezone", () => {
     const original = process.env.CLIENT_URL;
     try {
       process.env.CLIENT_URL = " https://app.example.com/ , https://staging.example.com ";
@@ -140,10 +140,11 @@ describe("Soft-delete filtering, dates, email links, product clearing, and proxy
       process.env.CLIENT_URL = original;
     }
 
-    const parsed = parseCalendarDate("2026-11-12");
-    expect(parsed.getFullYear()).toBe(2026);
-    expect(parsed.getMonth()).toBe(10);
-    expect(parsed.getDate()).toBe(12);
+    const lagosBounds = getBusinessDayBounds("2026-11-12", "Africa/Lagos");
+    expect(lagosBounds.date).toBe("2026-11-12");
+    expect(lagosBounds.gte.toISOString()).toBe("2026-11-11T23:00:00.000Z");
+    expect(lagosBounds.lte.toISOString()).toBe("2026-11-12T22:59:59.999Z");
+    expect(Object.getPrototypeOf(lagosBounds.gte)).toBe(Date.prototype);
   });
 
   test("supports clearing shortCode and costPrice to null, returns 404 on foreign business update, and enables trust proxy", async () => {

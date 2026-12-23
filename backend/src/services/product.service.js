@@ -2,9 +2,8 @@ const { randomUUID } = require("node:crypto");
 const prisma = require("../utils/prisma");
 const AppError = require("../utils/AppError");
 const { recordAudit } = require("../utils/auditLog");
-const { startOfDay, endOfDay } = require("date-fns");
 const { getThresholdSettings, resolveLowStockThreshold } = require("../utils/lowStockThreshold");
-const { parseCalendarDate } = require("../utils/parseDate");
+const { getBusinessTimezone, startOfBusinessDay, endOfBusinessDay } = require("../utils/businessTime");
 const { stripItemCostPrice } = require("../utils/transactionResponse");
 
 const isRetryableTxConflict = (error) => {
@@ -917,9 +916,10 @@ const getStockMovements = async (businessId, filters = {}) => {
 
   const where = { businessId };
   if (startDate || endDate) {
+    const timeZone = await getBusinessTimezone(businessId);
     where.createdAt = {};
-    if (startDate) where.createdAt.gte = startOfDay(parseCalendarDate(startDate));
-    if (endDate) where.createdAt.lte = endOfDay(parseCalendarDate(endDate));
+    if (startDate) where.createdAt.gte = startOfBusinessDay(startDate, timeZone);
+    if (endDate) where.createdAt.lte = endOfBusinessDay(endDate, timeZone);
   }
   if (fromWarehouseId) where.fromWarehouseId = fromWarehouseId;
   if (toWarehouseId) where.toWarehouseId = toWarehouseId;

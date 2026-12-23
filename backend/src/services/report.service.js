@@ -1,27 +1,13 @@
 const prisma = require("../utils/prisma");
-const { startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth, format, eachDayOfInterval, eachWeekOfInterval } = require("date-fns");
 const { getThresholdSettings, resolveLowStockThreshold } = require("../utils/lowStockThreshold");
-const { parseCalendarDate } = require("../utils/parseDate");
-
-/**
- * Builds a Prisma-friendly date range filter (`{ gte, lte }`) spanning the
- * full calendar days from `startDate` to `endDate` inclusive. Defaults each
- * end to "now" when not provided, so callers get a sensible single-day
- * range (today) if no dates are passed at all.
- *
- * @param {string|Date} [startDate]
- * @param {string|Date} [endDate]
- * @returns {{gte: Date, lte: Date}}
- */
-const buildDateRange = (startDate, endDate) => {
-  const start = parseCalendarDate(startDate);
-  const end = parseCalendarDate(endDate);
-
-  return {
-    gte: startOfDay(start),
-    lte: endOfDay(end),
-  };
-};
+const { stripTransactionInternalFields } = require("../utils/transactionResponse");
+const {
+  getBusinessTimezone,
+  getBusinessDayBounds,
+  getBusinessDateRange,
+  getBusinessWeekBounds,
+  getBusinessMonthBounds,
+} = require("../utils/businessTime");
 
 /**
  * Sums cost and profit for a flat array of TransactionItems. An item with no
@@ -70,18 +56,14 @@ const computeCostProfit = (items) => {
  * @returns {Promise<object>} `{ date, summary, transactions, byEmployee, byProduct }`.
  */
 const getDailyReport = async (businessId, date) => {
-  const targetDate = parseCalendarDate(date);
-
-  const dateRange = {
-    gte: startOfDay(targetDate),
-    lte: endOfDay(targetDate),
-  };
+  const timeZone = await getBusinessTimezone(businessId);
+  const { gte, lte, date: reportDate } = getBusinessDayBounds(date, timeZone);
 
   // Get all transactions for the day
-  const transactions = await prisma.transaction.findMany({
+  const rawTransactions = await prisma.transaction.findMany({
     where: {
       businessId,
-      createdAt: dateRange,
+      createdAt: { gte, lte },
     },
     include: {
       items: {
@@ -112,6 +94,7 @@ const getDailyReport = async (businessId, date) => {
     },
     orderBy: { createdAt: "desc" },
   });
+  const transactions = rawTransactions.map(stripTransactionInternalFields);
 
   // Total summary
   const totalAmount = transactions.reduce((sum, t) => sum + t.totalAmount, 0);
@@ -182,7 +165,7 @@ const getDailyReport = async (businessId, date) => {
   const dayCostProfit = computeCostProfit(allItems);
 
   return {
-    date: format(targetDate, "yyyy-MM-dd"),
+    date: reportDate,
     summary: {
       totalAmount,
       totalTransactions,
@@ -215,17 +198,16 @@ const getDailyReport = async (businessId, date) => {
  * @returns {Promise<object>} `{ weekStart, weekEnd, summary, dailyBreakdown, byEmployee, byProduct }`.
  */
 const getWeeklyReport = async (businessId, date) => {
-  const targetDate = parseCalendarDate(date);
-  const weekStart = startOfWeek(targetDate, { weekStartsOn: 1 }); // Monday
-  const weekEnd = endOfWeek(targetDate, { weekStartsOn: 1 });     // Sunday
+  const timeZone = await getBusinessTimezone(businessId);
+  const { gte, lte, weekStart, weekEnd, days } = getBusinessWeekBounds(date, timeZone);
 
   // Get all transactions for the week
-  const transactions = await prisma.transaction.findMany({
+  const rawTransactions = await prisma.transaction.findMany({
     where: {
       businessId,
       createdAt: {
-        gte: weekStart,
-        lte: weekEnd,
+        gte,
+        lte,
       },
     },
     include: {
@@ -250,21 +232,20 @@ const getWeeklyReport = async (businessId, date) => {
     },
     orderBy: { createdAt: "asc" },
   });
+  const transactions = rawTransactions.map(stripTransactionInternalFields);
 
-  // Group by day
-  const days = eachDayOfInterval({ start: weekStart, end: weekEnd });
-
+  // Group by day in the business timezone
   const dailyBreakdown = days.map((day) => {
+    const startMs = day.gte.getTime();
+    const endMs = day.lte.getTime();
     const dayTransactions = transactions.filter((t) => {
-      const transDate = new Date(t.createdAt);
-      return (
-        transDate >= startOfDay(day) && transDate <= endOfDay(day)
-      );
+      const transMs = new Date(t.createdAt).getTime();
+      return transMs >= startMs && transMs <= endMs;
     });
 
     return {
-      date: format(day, "yyyy-MM-dd"),
-      dayName: format(day, "EEEE"),
+      date: day.date,
+      dayName: day.dayName,
       totalAmount: dayTransactions.reduce((sum, t) => sum + t.totalAmount, 0),
       transactionCount: dayTransactions.length,
       cashTotal: dayTransactions
@@ -332,8 +313,8 @@ const getWeeklyReport = async (businessId, date) => {
   });
 
   return {
-    weekStart: format(weekStart, "yyyy-MM-dd"),
-    weekEnd: format(weekEnd, "yyyy-MM-dd"),
+    weekStart,
+    weekEnd,
     summary: {
       totalAmount,
       totalTransactions,
@@ -367,22 +348,17 @@ const getWeeklyReport = async (businessId, date) => {
  * @returns {Promise<object>} `{ month, monthStart, monthEnd, summary, dailyBreakdown, byEmployee, byProduct }`.
  */
 const getMonthlyReport = async (businessId, year, month) => {
-  const targetDate = new Date(
-    year || new Date().getFullYear(),
-    (month || new Date().getMonth() + 1) - 1,
-    1
-  );
-
-  const monthStart = startOfMonth(targetDate);
-  const monthEnd = endOfMonth(targetDate);
+  const timeZone = await getBusinessTimezone(businessId);
+  const { gte, lte, month: monthLabel, monthStart, monthEnd, days } =
+    getBusinessMonthBounds(year, month, timeZone);
 
   // Get all transactions for the month
-  const transactions = await prisma.transaction.findMany({
+  const rawTransactions = await prisma.transaction.findMany({
     where: {
       businessId,
       createdAt: {
-        gte: monthStart,
-        lte: monthEnd,
+        gte,
+        lte,
       },
     },
     include: {
@@ -407,21 +383,20 @@ const getMonthlyReport = async (businessId, year, month) => {
     },
     orderBy: { createdAt: "asc" },
   });
+  const transactions = rawTransactions.map(stripTransactionInternalFields);
 
-  // Group by day for the whole month
-  const days = eachDayOfInterval({ start: monthStart, end: monthEnd });
-
+  // Group by day for the whole month in the business timezone
   const dailyBreakdown = days.map((day) => {
+    const startMs = day.gte.getTime();
+    const endMs = day.lte.getTime();
     const dayTransactions = transactions.filter((t) => {
-      const transDate = new Date(t.createdAt);
-      return (
-        transDate >= startOfDay(day) && transDate <= endOfDay(day)
-      );
+      const transMs = new Date(t.createdAt).getTime();
+      return transMs >= startMs && transMs <= endMs;
     });
 
     return {
-      date: format(day, "yyyy-MM-dd"),
-      dayName: format(day, "EEE"),
+      date: day.date,
+      dayName: day.dayName,
       totalAmount: dayTransactions.reduce((sum, t) => sum + t.totalAmount, 0),
       transactionCount: dayTransactions.length,
       ...computeCostProfit(dayTransactions.flatMap((t) => t.items)),
@@ -496,9 +471,9 @@ const getMonthlyReport = async (businessId, year, month) => {
   });
 
   return {
-    month: format(targetDate, "MMMM yyyy"),
-    monthStart: format(monthStart, "yyyy-MM-dd"),
-    monthEnd: format(monthEnd, "yyyy-MM-dd"),
+    month: monthLabel,
+    monthStart,
+    monthEnd,
     summary: {
       totalAmount,
       totalTransactions,
@@ -537,11 +512,13 @@ const getMonthlyReport = async (businessId, year, month) => {
  *   sorted by total revenue descending.
  */
 const getEmployeeReport = async (businessId, startDate, endDate) => {
-  const dateRange = buildDateRange(startDate, endDate);
+  const timeZone = await getBusinessTimezone(businessId);
+  const { gte, lte, startDate: formattedStart, endDate: formattedEnd } =
+    getBusinessDateRange(startDate, endDate, timeZone);
 
   // Single pass: fetch team members and all in-range transactions once,
   // then group in memory instead of firing one query per employee.
-  const [teamMembers, transactions] = await Promise.all([
+  const [teamMembers, rawTransactions] = await Promise.all([
     prisma.businessUser.findMany({
       where: { businessId },
       include: {
@@ -558,7 +535,7 @@ const getEmployeeReport = async (businessId, startDate, endDate) => {
     prisma.transaction.findMany({
       where: {
         businessId,
-        createdAt: dateRange,
+        createdAt: { gte, lte },
       },
       include: {
         items: {
@@ -576,6 +553,7 @@ const getEmployeeReport = async (businessId, startDate, endDate) => {
       orderBy: { createdAt: "desc" },
     }),
   ]);
+  const transactions = rawTransactions.map(stripTransactionInternalFields);
 
   const transactionsByEmployee = {};
   transactions.forEach((t) => {
@@ -641,8 +619,8 @@ const getEmployeeReport = async (businessId, startDate, endDate) => {
   });
 
   return {
-    startDate: format(new Date(dateRange.gte), "yyyy-MM-dd"),
-    endDate: format(new Date(dateRange.lte), "yyyy-MM-dd"),
+    startDate: formattedStart,
+    endDate: formattedEnd,
     employees: employeeReports.sort(
       (a, b) => b.summary.totalAmount - a.summary.totalAmount
     ),
@@ -663,13 +641,15 @@ const getEmployeeReport = async (businessId, startDate, endDate) => {
  * @returns {Promise<object>} `{ startDate, endDate, totalProducts, bestSelling, mostQuantitySold }`.
  */
 const getProductReport = async (businessId, startDate, endDate) => {
-  const dateRange = buildDateRange(startDate, endDate);
+  const timeZone = await getBusinessTimezone(businessId);
+  const { gte, lte, startDate: formattedStart, endDate: formattedEnd } =
+    getBusinessDateRange(startDate, endDate, timeZone);
 
   const transactionItems = await prisma.transactionItem.findMany({
     where: {
       transaction: {
         businessId,
-        createdAt: dateRange,
+        createdAt: { gte, lte },
       },
     },
     include: {
@@ -768,8 +748,8 @@ const getProductReport = async (businessId, startDate, endDate) => {
   });
 
   return {
-    startDate: format(new Date(dateRange.gte), "yyyy-MM-dd"),
-    endDate: format(new Date(dateRange.lte), "yyyy-MM-dd"),
+    startDate: formattedStart,
+    endDate: formattedEnd,
     totalProducts: productsWithStock.length,
     bestSelling: productsWithStock.sort(
       (a, b) => b.totalRevenue - a.totalRevenue

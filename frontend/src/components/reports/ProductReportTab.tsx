@@ -6,6 +6,7 @@ import type { ProductReportItem } from "@/services/report.service"
 import { useAuth } from "@/context/AuthContext"
 import { useActiveBusiness } from "@/hooks/useActiveBusiness"
 import { formatMoney } from "@/lib/format"
+import { firstOfMonthIso, todayIso } from "@/lib/business-date"
 import { downloadCsv } from "@/lib/csv"
 import { downloadPdfReport } from "@/lib/pdf"
 import { EmptyState } from "@/components/EmptyState"
@@ -14,17 +15,6 @@ import { DownloadMenu } from "@/components/reports/DownloadMenu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Package } from "lucide-react"
 import { useTranslation } from "react-i18next"
-
-// Today's date as YYYY-MM-DD, the default end of the date range.
-function todayIso() {
-  return new Date().toISOString().slice(0, 10)
-}
-
-// First day of the current month as YYYY-MM-DD, the default start of the date range.
-function firstOfMonthIso() {
-  const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10)
-}
 
 // Renders a ranked list of products with their current stock and either revenue or
 // quantity sold, depending on `metric`.
@@ -66,8 +56,9 @@ export function ProductReportTab() {
   const { activeBusinessId } = useAuth()
   const activeBusiness = useActiveBusiness()
   const currency = activeBusiness?.currency ?? "USD"
-  const [startDate, setStartDate] = useState(firstOfMonthIso)
-  const [endDate, setEndDate] = useState(todayIso)
+  const timeZone = activeBusiness?.timezone
+  const [startDate, setStartDate] = useState(() => firstOfMonthIso(timeZone))
+  const [endDate, setEndDate] = useState(() => todayIso(timeZone))
 
   const invalidRange = !startDate || !endDate || startDate > endDate
 

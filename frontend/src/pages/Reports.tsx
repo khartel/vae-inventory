@@ -59,7 +59,7 @@ export default function Reports() {
   return (
     <div className="reports-page">
       <header className="reports-heading"><div><p className="workspace-eyebrow">{t("BUSINESS PERFORMANCE")}</p><h1>{t("Reports")}</h1><p>{t("A clearer view of your sales, team and stock.")}</p></div><div className="reports-business"><Building2 size={19} /><div><strong>{activeBusiness?.name}</strong><small>{t("Reporting currency")} · {activeBusiness?.currency ?? "USD"}</small></div></div></header>
-      <Tabs defaultValue="daily" key={activeBusinessId}>
+      <Tabs defaultValue="daily" key={`${activeBusinessId}:${activeBusiness?.timezone}`}>
         <TabsList className="reports-tabs" aria-label={t("Report views")}>
           <TabsTrigger value="daily"><CalendarDays />{t("Daily")}</TabsTrigger>
           <TabsTrigger value="weekly"><CalendarRange />{t("Weekly")}</TabsTrigger>

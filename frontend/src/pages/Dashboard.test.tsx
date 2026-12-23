@@ -25,6 +25,7 @@ vi.mock("@/hooks/useActiveBusiness", () => ({
     id: "business-a",
     name: "Test store",
     currency: "USD",
+    timezone: "Africa/Accra",
     roleInBusiness: scope.role
   })
 }));
@@ -53,6 +54,7 @@ beforeEach(() => {
     country: "Ghana",
     location: "Accra",
     currency: "USD",
+    timezone: "Africa/Accra",
     createdAt: "2026-11-12",
     warehouses: [],
     businessUsers: [],

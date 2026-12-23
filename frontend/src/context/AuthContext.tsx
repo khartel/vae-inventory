@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import * as authService from "@/services/auth.service"
 import type { AuthUser } from "@/types"
 import i18n, { consumePendingLanguageSync } from "@/i18n"
+import { ApiError } from "@/lib/api-client"
 
 // localStorage key used to persist which business the user last had selected,
 // so the choice survives page reloads.
@@ -18,6 +19,11 @@ interface AuthContextValue {
   user: AuthUser | null
   /** True while the initial "who am I" (/auth/me) request is in flight. */
   isLoading: boolean
+  /**
+   * True when /auth/me failed for a reason other than "not logged in" (429, 5xx,
+   * network error) and there is no cached user. Only a 401 means logged out.
+   */
+  sessionError: boolean
   /** Convenience flag: true once `user` has resolved to a non-null value. */
   isAuthenticated: boolean
   /** id of the business currently "in focus" (see hooks/useActiveBusiness.ts). */
@@ -58,6 +64,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   })
 
   const user = meQuery.data ?? null
+  const sessionError =
+    !user && meQuery.isError && !(meQuery.error instanceof ApiError && meQuery.error.statusCode === 401)
 
   const setActiveBusinessId = (id: string | null) => {
     setActiveBusinessIdState(id)
@@ -153,6 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       isLoading: meQuery.isLoading,
+      sessionError,
       isAuthenticated: !!user,
       activeBusinessId,
       setActiveBusinessId,
@@ -176,7 +185,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refetchMe: meQuery.refetch,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [user, meQuery.isLoading, activeBusinessId]
+    [user, meQuery.isLoading, sessionError, activeBusinessId]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

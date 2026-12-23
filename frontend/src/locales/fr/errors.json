@@ -46,6 +46,7 @@
   "Source warehouse not found": "Entrepôt source introuvable",
   "Team member not found": "Membre de l'équipe introuvable",
   "This sale has already been fully paid": "Cette vente a déjà été entièrement payée",
+  "This sale was already recorded with different details. Check recent sales before trying again.": "Cette vente a déjà été enregistrée avec des détails différents. Vérifiez les ventes récentes avant de réessayer.",
   "Transaction not found": "Transaction introuvable",
   "Unit price must be greater than 0": "Le prix unitaire doit être supérieur à 0",
   "Use Settings to change your own password": "Utilisez les Paramètres pour changer votre propre mot de passe",

@@ -4,6 +4,7 @@ const QRCode = require("qrcode");
 const prisma = require("../utils/prisma");
 const { generateToken, verifyToken, generateShortLivedToken } = require("../utils/jwt.utils");
 const { getCurrencyForCountry } = require("../utils/currencies");
+const { withResolvedTimezone } = require("../utils/businessTime");
 const { sendEmail, passwordResetEmailHtml, welcomeEmailHtml, getPrimaryClientUrl } = require("../utils/email.utils");
 const logger = require("../utils/logger");
 const AppError = require("../utils/AppError");
@@ -20,6 +21,7 @@ const BUSINESS_SELECT = {
   name: true,
   country: true,
   currency: true,
+  timezone: true,
   location: true,
   receiptTitle: true,
   receiptFooterNote: true,
@@ -62,10 +64,10 @@ const USER_WITH_BUSINESSES_INCLUDE = {
  */
 const buildBusinessesList = (user) => {
   if (user.role === "SUPERADMIN") {
-    return user.ownedBusinesses;
+    return user.ownedBusinesses.map(withResolvedTimezone);
   }
   return user.businessUsers.map((bu) => ({
-    ...bu.business,
+    ...withResolvedTimezone(bu.business),
     businessUserId: bu.id,
     roleInBusiness: bu.role,
   }));

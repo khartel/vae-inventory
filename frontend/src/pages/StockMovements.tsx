@@ -10,6 +10,7 @@ import { useAuth } from "@/context/AuthContext"
 import { useActiveBusiness, useActiveBusinessRole } from "@/hooks/useActiveBusiness"
 import { canManage } from "@/lib/permissions"
 import { formatDate } from "@/lib/format"
+import { todayIso } from "@/lib/business-date"
 import { downloadCsv } from "@/lib/csv"
 import { downloadPdfReport } from "@/lib/pdf"
 import { PageHeader } from "@/components/PageHeader"
@@ -88,7 +89,7 @@ export default function StockMovements() {
 
   // Exports the currently filtered movements as a CSV file.
   const downloadAsCsv = () => {
-    downloadCsv(`stock-movements-${new Date().toISOString().slice(0, 10)}.csv`, [
+    downloadCsv(`stock-movements-${todayIso(activeBusiness?.timezone)}.csv`, [
       [
         t("Batch reference"),
         t("Date"),
@@ -136,7 +137,7 @@ export default function StockMovements() {
 
   // Exports the currently filtered movements as a branded PDF report.
   const downloadAsPdf = () => {
-    downloadPdfReport(`stock-movements-${new Date().toISOString().slice(0, 10)}.pdf`, {
+    downloadPdfReport(`stock-movements-${todayIso(activeBusiness?.timezone)}.pdf`, {
       businessName: activeBusiness?.name ?? "",
       businessLocation: activeBusiness?.location,
       title: t("STOCK MOVEMENTS"),

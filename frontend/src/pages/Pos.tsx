@@ -10,6 +10,7 @@ import { useAuth } from "@/context/AuthContext"
 import { useActiveBusiness } from "@/hooks/useActiveBusiness"
 import { ApiError } from "@/lib/api-client"
 import { formatDateTime, formatMoney } from "@/lib/format"
+import { generateRequestId } from "@/lib/request-id"
 import { EmptyState } from "@/components/EmptyState"
 import { ErrorState } from "@/components/ErrorState"
 import { ProductSearch } from "@/components/pos/ProductSearch"
@@ -47,11 +48,15 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
   const [completedSale, setCompletedSale] = useState<{ id: string; total: number; changeGiven: number | null } | null>(null)
   const [printTransactionId, setPrintTransactionId] = useState<string | null>(null)
   const submitLock = useRef(false)
+  // Idempotency key for the current ticket: created on the first submit, kept across failed
+  // attempts and cart edits (so a retry can never double-record), cleared on success/reset.
+  const requestId = useRef<string | null>(null)
   const productsQuery = useQuery({ queryKey: ["products", businessId], queryFn: () => productService.getProducts(businessId) })
   const products = productsQuery.data ?? []
   const total = Math.round(cart.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0) * 100) / 100
 
   const resetTicket = () => {
+    requestId.current = null
     setCart([])
     setStep("products")
     setPaymentMethod("CASH")
@@ -103,6 +108,7 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
   const invalidCash = paymentMethod === "CASH" && tenderedNum != null && (!Number.isFinite(tenderedNum) || tenderedNum < total)
   const saleMutation = useMutation({
     mutationFn: () => transactionService.createTransaction(businessId, {
+      clientRequestId: (requestId.current ??= generateRequestId()),
       paymentMethod,
       ...(paymentMethod === "CREDIT" ? { customerId: selectedCreditCustomer!.id } : { customerName: customerName || undefined }),
       notes: paymentMethod === "TRANSFER" ? transferNote || undefined : undefined,
@@ -127,7 +133,25 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
       setCompletedSale({ id: transaction.id, total: transaction.totalAmount, changeGiven: transaction.changeGiven })
       resetTicket()
     },
-    onError: (error) => toast.error(error instanceof ApiError ? error.message : t("Could not record sale")),
+    onError: (error) => {
+      if (error instanceof ApiError && error.statusCode === 409) {
+        // This ticket's id was already used for a different sale: show what is recorded, keep the
+        // cart, and rotate the id so a later deliberate submit is a new sale.
+        toast.error(error.message)
+        requestId.current = null
+        queryClient.invalidateQueries({ queryKey: ["transactions", businessId] })
+        queryClient.invalidateQueries({ queryKey: ["products", businessId] })
+        setHistoryOpen(true)
+      } else if (error instanceof ApiError && (error.statusCode === 0 || error.statusCode >= 500)) {
+        toast.error(
+          t('Could not confirm whether the sale was saved. It is safe to press "{{button}}" again: it will not be recorded twice.', {
+            button: t("Charge {{amount}}", { amount: formatMoney(total, currency) }),
+          })
+        )
+      } else {
+        toast.error(error instanceof ApiError ? error.message : t("Could not record sale"))
+      }
+    },
     onSettled: () => { submitLock.current = false },
   })
   const handleComplete = () => {

@@ -23,6 +23,7 @@ vi.mock("@/context/AuthContext", () => ({
           currency: "USD",
           country: "Ghana",
           location: "Accra",
+          timezone: "Africa/Accra",
           receiptTitle: "RECEIPT",
           receiptFooterNote: "Thanks",
           receiptShowSignature: true,

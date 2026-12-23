@@ -9,28 +9,47 @@
  * and `balanceDue` remain distinct and accurate.
  */
 
+const round2 = (value) => Math.round(value * 100) / 100;
+
 /**
- * Computes `amountPaid`, `creditReductionFromReturns`, and `balanceDue`
- * (each rounded to 2 decimal places to avoid floating-point cent drift).
+ * Computes `amountPaid`, `creditReductionFromReturns`, `cashRefunded`,
+ * `netPaid`, and `balanceDue` (each rounded to 2 decimal places to avoid
+ * floating-point cent drift).
  *
- * Callers MUST load `payments` and `returns` on `transaction` before calling.
+ * Callers MUST load `payments` and `returns` (including `cashRefundAmount`)
+ * on `transaction` before calling.
  *
- * @param {{ totalAmount: number, payments?: Array<{ amount: number }>, returns?: Array<{ refundMethod: string, refundAmount: number }> }} transaction
- * @returns {{ amountPaid: number, creditReductionFromReturns: number, balanceDue: number }}
+ * @param {{ totalAmount: number, payments?: Array<{ amount: number }>, returns?: Array<{ refundMethod: string, refundAmount: number, cashRefundAmount?: number }> }} transaction
+ * @returns {{ amountPaid: number, creditReductionFromReturns: number, cashRefunded: number, netPaid: number, balanceDue: number }}
  */
 const computeCreditStats = (transaction) => {
-  const amountPaid =
-    Math.round((transaction.payments || []).reduce((sum, p) => sum + p.amount, 0) * 100) / 100;
-  const creditReductionFromReturns =
-    Math.round(
-      (transaction.returns || [])
-        .filter((r) => r.refundMethod === "CREDIT_BALANCE")
-        .reduce((sum, r) => sum + r.refundAmount, 0) * 100
-    ) / 100;
-  const balanceDue =
-    Math.round((transaction.totalAmount - amountPaid - creditReductionFromReturns) * 100) / 100;
+  const amountPaid = round2(
+    (transaction.payments || []).reduce((sum, p) => sum + p.amount, 0)
+  );
+  const creditReductionFromReturns = round2(
+    (transaction.returns || [])
+      .filter((r) => r.refundMethod === "CREDIT_BALANCE")
+      .reduce((sum, r) => sum + (r.refundAmount - (r.cashRefundAmount ?? 0)), 0)
+  );
+  const cashRefunded = round2(
+    (transaction.returns || []).reduce(
+      (sum, r) =>
+        sum + (r.refundMethod === "CASH" ? r.refundAmount : (r.cashRefundAmount ?? 0)),
+      0
+    )
+  );
+  const netPaid = round2(Math.max(0, amountPaid - cashRefunded));
+  const balanceDue = round2(
+    transaction.totalAmount - amountPaid - creditReductionFromReturns
+  );
 
-  return { amountPaid, creditReductionFromReturns, balanceDue };
+  return {
+    amountPaid,
+    creditReductionFromReturns,
+    cashRefunded,
+    netPaid,
+    balanceDue,
+  };
 };
 
 /**

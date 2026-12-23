@@ -29,6 +29,7 @@ const createTransactionSchema = {
   params: businessIdParamSchema.params,
   body: z
     .object({
+      clientRequestId: z.string().uuid("Invalid client request id").optional(),
       paymentMethod: z.enum(["CASH", "TRANSFER", "CREDIT"], {
         message: "Payment method must be CASH, TRANSFER, or CREDIT",
       }),

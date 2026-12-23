@@ -13,6 +13,42 @@ const PASSWORD_CHANGE_ROUTES = new Set([
   "POST /api/auth/change-password",
 ]);
 
+const extractRequestToken = (req) => {
+  const authHeader = req.headers?.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    return authHeader.split(" ")[1] || null;
+  }
+  return req.cookies?.token || null;
+};
+
+const isSessionTokenPayload = (decoded) =>
+  Boolean(
+    decoded &&
+      typeof decoded === "object" &&
+      (decoded.purpose === undefined || decoded.purpose === "session") &&
+      (decoded.tokenType === undefined || decoded.tokenType === "session")
+  );
+
+/**
+ * Synchronously extracts and verifies a session JWT from `Authorization: Bearer`
+ * or the `token` cookie without hitting the database. Returns the decoded
+ * payload when signature-valid, unexpired, and carrying session claims (`id`
+ * string present, no non-session `purpose`/`tokenType`), or `null` otherwise.
+ */
+const extractSessionPayload = (req) => {
+  const token = extractRequestToken(req);
+  if (!token) return null;
+  try {
+    const decoded = verifyToken(token);
+    if (!isSessionTokenPayload(decoded) || typeof decoded.id !== "string" || !decoded.id) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+};
+
 /**
  * Requires a valid JWT on the request. Reads the token from the
  * `Authorization: Bearer <token>` header first, falling back to the
@@ -23,17 +59,7 @@ const PASSWORD_CHANGE_ROUTES = new Set([
  */
 const authenticate = async (req, res, next) => {
   try {
-    // Get token from header or cookie
-    const authHeader = req.headers.authorization;
-    const cookieToken = req.cookies?.token;
-
-    let token = null;
-
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      token = authHeader.split(" ")[1];
-    } else if (cookieToken) {
-      token = cookieToken;
-    }
+    const token = extractRequestToken(req);
 
     if (!token) {
       return sendError(res, {
@@ -48,10 +74,7 @@ const authenticate = async (req, res, next) => {
     // Special-purpose tokens share the signing key but are never sessions.
     // Keep legacy sessions (no purpose/tokenType) valid until normal expiry or
     // revocation; explicitly typed tokens must identify themselves as sessions.
-    if (
-      (decoded.purpose !== undefined && decoded.purpose !== "session") ||
-      (decoded.tokenType !== undefined && decoded.tokenType !== "session")
-    ) {
+    if (!isSessionTokenPayload(decoded)) {
       return sendError(res, {
         message: "Invalid token. Please log in again.",
         statusCode: 401,
@@ -106,4 +129,4 @@ const authenticate = async (req, res, next) => {
   }
 };
 
-module.exports = { authenticate };
+module.exports = { authenticate, extractSessionPayload };
