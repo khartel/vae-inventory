@@ -6,6 +6,7 @@ const {
   monthly,
   employees,
   products,
+  priceChanges,
   stockAlerts,
 } = require("../controllers/report.controller");
 const { authenticate } = require("../middleware/auth.middleware");
@@ -40,6 +41,12 @@ router.get(
   authorize("SUPERADMIN", "ADMIN"),
   validate(dateRangeQuerySchema),
   products
+);
+router.get(
+  "/price-changes",
+  authorize("SUPERADMIN", "ADMIN"),
+  validate(dateRangeQuerySchema),
+  priceChanges
 );
 router.get("/stock", authorize("SUPERADMIN", "ADMIN"), validate(businessIdParamSchema), stockAlerts);
 

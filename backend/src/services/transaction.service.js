@@ -243,6 +243,9 @@ const createTransaction = async ({
           // price recorded (see report.service.js's computeCostProfit, which
           // treats that as "unknown," never as a free/zero-cost item).
           costPrice: product.costPrice,
+          // The set price right now, always from the database rather than the
+          // client, so a price changed at the till is visible to managers.
+          catalogPrice: product.price,
           subtotal: item.quantitySold * item.unitPrice,
           discountPercent: item.discountPercent ?? null,
           unitLabel: item.unitLabel ?? null,
@@ -362,6 +365,7 @@ const createTransaction = async ({
               quantitySold: item.quantitySold,
               unitPrice: item.unitPrice,
               costPrice: item.costPrice,
+              catalogPrice: item.catalogPrice,
               subtotal: item.subtotal,
               discountPercent: item.discountPercent,
               unitLabel: item.unitLabel,

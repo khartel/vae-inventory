@@ -127,6 +127,7 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
       queryClient.invalidateQueries({ queryKey: ["business", businessId] })
       queryClient.invalidateQueries({ queryKey: ["dashboard-sales", businessId] })
       queryClient.invalidateQueries({ queryKey: ["report-stock-alerts", businessId] })
+      queryClient.invalidateQueries({ queryKey: ["report-price-changes", businessId] })
       queryClient.invalidateQueries({ queryKey: ["warehouses", businessId] })
       queryClient.invalidateQueries({ queryKey: ["stock", businessId] })
       queryClient.invalidateQueries({ queryKey: ["customers", businessId] })

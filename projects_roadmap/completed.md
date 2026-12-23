@@ -656,3 +656,17 @@ Five fixes from a full codebase review. Code written by models inside Antigravit
 - **Migration**: `20261223120000_sales_safety_and_timezone`, additive only. Applied to the local test database, **not** the development or demo databases.
 - **Verification**: backend Jest 16 suites / 118 tests; date tests also pass with the server in `America/New_York`. Frontend 18 files / 75 tests, `tsc`, lint and production build clean. Headless-browser walkthrough against a disposable database: dropped response then retry recorded one sale with correct stock; return split, cash cap, report ranges, timezone edit and 429 recovery all confirmed, with dark-mode and mobile screenshots.
 - **Known limits**: retry protection lasts as long as the register page stays open; reloading and re-entering a sale creates a new one. Returns already recorded under the old rule are unchanged.
+
+---
+
+### Price-change report for managers (2026-12-23 — verified locally)
+
+Staff can change a price or give a discount at the register, and nothing recorded what the price should have been. Managers can now see it; staff can still change prices.
+
+- **Snapshot**: `TransactionItem.catalogPrice` stores the product's set price at the moment of sale, always read from the database and never from the client. Later price edits do not alter past sales. Migration `20261223180000_transaction_item_catalog_price`, additive only.
+- **Report**: `GET /reports/price-changes` (owners and admins only) and a Reports → Price changes tab: totals below and above the set price, totals per employee, every changed line with a link to its receipt, CSV and PDF. Figures are sales as recorded, before returns.
+- **Left out on purpose**: sales made before this change (set price unknown), products with a set price of 0, and differences caused only by the register rounding pack prices to 4 decimals.
+- **Customers never see it**: the receipt is unchanged.
+- **Found in review**: products priced at 0 were listed as "above set price"; the PDF cut off large amounts and printed ₦ as "¦". All fixed for this report; the ₦ problem in other PDFs is in `todo.md`.
+- **Who wrote it**: Antigravity's allowance ran out before it produced any code, so Claude Code wrote both halves.
+- **Verification**: backend 17 suites / 124 tests; frontend 19 files / 79 tests; `tsc`, lint and build clean; schema and migrations match. Headless-browser walkthrough on a disposable database: staff sale below the set price, receipt, employee blocked from reports, owner's report, exports, dark mode and 375px. The development and demo databases were not migrated.

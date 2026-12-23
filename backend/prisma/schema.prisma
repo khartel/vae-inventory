@@ -322,6 +322,10 @@ model TransactionItem {
   // unitPrice) - null if the product had no cost price recorded then. Never
   // rewritten by a later cost-price edit, same reasoning as unitPrice/unitLabel.
   costPrice       Float?
+  // Snapshot of Product.price at time of sale (base-unit terms), so managers
+  // can see when unitPrice was changed at the till. Null for sales recorded
+  // before this existed: unknown, never treated as a price change.
+  catalogPrice    Float?
   // Display-only: the pack size actually rung up (e.g. "dozen" x 2), when
   // it wasn't the product's base unit. quantitySold/unitPrice/subtotal
   // above are always in base-unit terms regardless of what's shown here.

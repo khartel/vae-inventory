@@ -4,6 +4,7 @@ const {
   getMonthlyReport,
   getEmployeeReport,
   getProductReport,
+  getPriceChangeReport,
   getStockAlertReport,
 } = require("../services/report.service");
 const { sendSuccess } = require("../utils/response.utils");
@@ -93,6 +94,23 @@ const products = asyncHandler(async (req, res) => {
 });
 
 /**
+ * GET /api/businesses/:businessId/reports/price-changes
+ * Sale lines charged above or below the product's set price over an optional
+ * date range, with totals per employee.
+ * Query params: startDate, endDate (optional)
+ */
+const priceChanges = asyncHandler(async (req, res) => {
+  const { startDate, endDate } = req.query;
+
+  const report = await getPriceChangeReport(req.params.businessId, startDate, endDate);
+
+  return sendSuccess(res, {
+    message: "Price change report fetched successfully",
+    data: report,
+  });
+});
+
+/**
  * GET /api/businesses/:businessId/reports/stock
  * Stock alerts - low stock and out of stock
  */
@@ -105,4 +123,4 @@ const stockAlerts = asyncHandler(async (req, res) => {
   });
 });
 
-module.exports = { daily, weekly, monthly, employees, products, stockAlerts };
+module.exports = { daily, weekly, monthly, employees, products, priceChanges, stockAlerts };

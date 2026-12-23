@@ -760,6 +760,106 @@ const getProductReport = async (businessId, startDate, endDate) => {
   };
 };
 
+const roundTo = (value, decimals) => {
+  const scale = 10 ** decimals;
+  return Math.round(value * scale) / scale;
+};
+
+/**
+ * Price Change Report — sale lines charged at something other than the
+ * product's set price at the time of sale (discounts included), with totals
+ * overall and per employee. Lines with no saved set price (sold before
+ * `catalogPrice` existed) or a set price of 0 (never priced) are left out,
+ * since there is nothing to compare with. Prices are compared at 4 decimals because the till rounds pack
+ * prices to that when converting them to base units. Like the other sales
+ * reports, this shows sales as recorded, before returns.
+ *
+ * @param {string} businessId
+ * @param {string|Date} [startDate]
+ * @param {string|Date} [endDate]
+ * @returns {Promise<object>} `{ startDate, endDate, summary, byEmployee, changes }`,
+ *   changes newest first, prices and quantity in the unit actually rung up.
+ */
+const getPriceChangeReport = async (businessId, startDate, endDate) => {
+  const timeZone = await getBusinessTimezone(businessId);
+  const { gte, lte, startDate: formattedStart, endDate: formattedEnd } =
+    getBusinessDateRange(startDate, endDate, timeZone);
+
+  const items = await prisma.transactionItem.findMany({
+    where: {
+      catalogPrice: { gt: 0 },
+      transaction: { businessId, createdAt: { gte, lte } },
+    },
+    select: {
+      id: true,
+      quantitySold: true,
+      unitPrice: true,
+      catalogPrice: true,
+      subtotal: true,
+      unitLabel: true,
+      unitQuantity: true,
+      product: { select: { id: true, name: true, unit: true } },
+      transaction: {
+        select: {
+          id: true,
+          createdAt: true,
+          customerName: true,
+          performedBy: { select: { id: true, fullName: true, username: true } },
+        },
+      },
+    },
+    orderBy: [{ transaction: { createdAt: "desc" } }, { id: "asc" }],
+  });
+
+  const newTotals = () => ({ belowCount: 0, belowAmount: 0, aboveCount: 0, aboveAmount: 0 });
+  const addTo = (totals, difference) => {
+    const side = difference < 0 ? "below" : "above";
+    totals[`${side}Count`] += 1;
+    totals[`${side}Amount`] = roundTo(totals[`${side}Amount`] + Math.abs(difference), 2);
+  };
+
+  const summary = newTotals();
+  const employeeMap = {};
+  const changes = [];
+  items.forEach((item) => {
+    const difference = roundTo(item.subtotal - item.catalogPrice * item.quantitySold, 2);
+    if (roundTo(item.unitPrice, 4) === roundTo(item.catalogPrice, 4) || difference === 0) return;
+
+    const { performedBy: employee, ...sale } = item.transaction;
+    const soldInPack = item.unitLabel && item.unitQuantity;
+    const quantity = soldInPack ? item.unitQuantity : item.quantitySold;
+
+    addTo(summary, difference);
+    employeeMap[employee.id] ??= { employee, ...newTotals() };
+    addTo(employeeMap[employee.id], difference);
+
+    changes.push({
+      id: item.id,
+      transactionId: sale.id,
+      createdAt: sale.createdAt,
+      customerName: sale.customerName,
+      employee,
+      product: item.product,
+      quantity,
+      unit: soldInPack ? item.unitLabel : item.product.unit,
+      setPrice: roundTo((item.catalogPrice * item.quantitySold) / quantity, 2),
+      chargedPrice: roundTo(item.subtotal / quantity, 2),
+      difference,
+    });
+  });
+
+  return {
+    startDate: formattedStart,
+    endDate: formattedEnd,
+    summary,
+    byEmployee: Object.values(employeeMap).sort(
+      (a, b) =>
+        b.belowAmount - a.belowAmount || a.employee.fullName.localeCompare(b.employee.fullName)
+    ),
+    changes,
+  };
+};
+
 /**
  * Stock Alert Report — buckets every stock line across all of a business's
  * warehouses into out-of-stock (quantity 0), low-stock (quantity > 0 but at
@@ -832,5 +932,6 @@ module.exports = {
   getMonthlyReport,
   getEmployeeReport,
   getProductReport,
+  getPriceChangeReport,
   getStockAlertReport,
 };
