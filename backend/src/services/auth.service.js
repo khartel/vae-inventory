@@ -153,6 +153,15 @@ const registerSuperAdmin = async ({ fullName, username, phone, email, password }
   return user;
 };
 
+/** Claims carried by every session JWT, wherever it is issued. */
+const sessionClaims = (user) => ({
+  id: user.id,
+  username: user.username,
+  role: user.role,
+  tokenVersion: user.tokenVersion,
+  tokenType: "session",
+});
+
 /**
  * Builds the final session (JWT + normalized user/businesses shape) for a
  * fully-authenticated user - i.e. password verified, and 2FA verified too
@@ -160,16 +169,7 @@ const registerSuperAdmin = async ({ fullName, username, phone, email, password }
  * 2FA-verify path so both produce an identical session shape.
  */
 const issueSession = (user, rememberMe) => {
-  const token = generateToken(
-    {
-      id: user.id,
-      username: user.username,
-      role: user.role,
-      tokenVersion: user.tokenVersion,
-      tokenType: "session",
-    },
-    rememberMe
-  );
+  const token = generateToken(sessionClaims(user), rememberMe);
 
   const businesses = buildBusinessesList(user);
 
@@ -394,13 +394,19 @@ const getMe = async (userId) => {
  * issued a temporary/forced password (e.g. new team member, post-reset)
  * is no longer nagged to change it after doing so voluntarily.
  *
+ * Every existing session is revoked in the same update (`tokenVersion`), so
+ * a stolen login stops working, and the caller gets a replacement token. It
+ * ends when their current session would have, which keeps their "remember
+ * me" choice without letting a password change extend a login.
+ *
  * @param {string} userId - ID of the user changing their password.
  * @param {string} currentPassword - Plaintext current password to verify.
  * @param {string} newPassword - Plaintext new password to hash and store.
- * @returns {Promise<boolean>} true on success.
+ * @param {number} sessionExpiresAt - Expiry of the caller's current session (JWT `exp`, in seconds).
+ * @returns {Promise<{token: string, expiresInSeconds: number}>} The caller's replacement session.
  * @throws {AppError} 404 if user not found, 401 if currentPassword is wrong.
  */
-const updatePassword = async (userId, currentPassword, newPassword) => {
+const updatePassword = async (userId, currentPassword, newPassword, sessionExpiresAt) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
   });
@@ -416,15 +422,20 @@ const updatePassword = async (userId, currentPassword, newPassword) => {
 
   const passwordHash = await bcrypt.hash(newPassword, 12);
 
-  await prisma.user.update({
+  const updated = await prisma.user.update({
     where: { id: userId },
     data: {
       passwordHash,
       mustChangePassword: false,
+      tokenVersion: { increment: 1 },
     },
   });
 
-  return true;
+  const expiresInSeconds = Math.max(1, sessionExpiresAt - Math.floor(Date.now() / 1000));
+  return {
+    token: generateShortLivedToken(sessionClaims(updated), expiresInSeconds),
+    expiresInSeconds,
+  };
 };
 
 /**

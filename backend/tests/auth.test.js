@@ -1,4 +1,5 @@
 const { app, request, createSuperAdminWithBusiness, addAndLoginTeamMember } = require("./helpers");
+const { verifyToken } = require("../src/utils/jwt.utils");
 
 describe("Auth", () => {
   test("registers a new SuperAdmin and logs in", async () => {
@@ -108,10 +109,44 @@ describe("Auth", () => {
       });
     expect(changeRes.status).toBe(200);
 
-    const meAfter = await request(app).get("/api/auth/me").set("Cookie", staff.cookie);
+    const newCookie = changeRes.headers["set-cookie"];
+    const meAfter = await request(app).get("/api/auth/me").set("Cookie", newCookie);
     expect(meAfter.status).toBe(200);
     expect(meAfter.body.data.mustChangePassword).toBe(false);
-    expect((await request(app).get(`/api/businesses/${owner.business.id}/products`).set("Cookie", staff.cookie)).status).toBe(200);
+    expect((await request(app).get(`/api/businesses/${owner.business.id}/products`).set("Cookie", newCookie)).status).toBe(200);
+  });
+
+  test("changing your own password signs out other devices but not this one", async () => {
+    const owner = await createSuperAdminWithBusiness();
+    const { username } = owner.user;
+    const login = (password, rememberMe) => request(app).post("/api/auth/login").send({ username, password, rememberMe });
+    const me = (cookie) => request(app).get("/api/auth/me").set("Cookie", cookie);
+    const tokenOf = (res) => verifyToken(res.headers["set-cookie"][0].match(/^token=([^;]+)/)[1]);
+    const change = (cookie, currentPassword) =>
+      request(app).post("/api/auth/change-password").set("Cookie", cookie).send({ currentPassword, newPassword: "newPassword456" });
+
+    const thisDevice = await login("password123", true);
+    const thisCookie = thisDevice.headers["set-cookie"];
+
+    // A wrong current password must not sign anyone out.
+    expect((await change(thisCookie, "wrongPassword")).status).toBe(401);
+    expect((await me(owner.cookie)).status).toBe(200);
+
+    const changed = await change(thisCookie, "password123");
+    expect(changed.status).toBe(200);
+    expect(JSON.stringify(changed.body)).not.toContain("token");
+
+    expect((await me(owner.cookie)).status).toBe(401);
+    expect((await me(thisCookie)).status).toBe(401);
+    expect((await me(changed.headers["set-cookie"])).status).toBe(200);
+
+    // Same end date as before: "remember me" is kept, but not extended.
+    expect(Math.abs(tokenOf(changed).exp - tokenOf(thisDevice).exp)).toBeLessThanOrEqual(1);
+    expect(tokenOf(changed)).toMatchObject({ id: owner.user.id, role: "SUPERADMIN", tokenType: "session" });
+    expect(changed.headers["set-cookie"][0]).toMatch(/HttpOnly/i);
+
+    expect((await login("password123")).status).toBe(401);
+    expect((await login("newPassword456")).status).toBe(200);
   });
 
   test("staff fixtures complete onboarding by default", async () => {

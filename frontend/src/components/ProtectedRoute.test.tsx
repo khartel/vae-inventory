@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { AuthProvider } from "@/context/AuthContext"
 import { ProtectedRoute } from "@/components/ProtectedRoute"
 import * as authService from "@/services/auth.service"
@@ -70,5 +70,34 @@ describe("ProtectedRoute session handling", () => {
 
     expect(await screen.findByText("Login Page")).toBeInTheDocument()
     expect(screen.queryByText("Could not check your session")).not.toBeInTheDocument()
+  })
+
+  test("goes to /login and drops cached data when a page's request says the session was ended elsewhere", async () => {
+    vi.mocked(authService.getMe).mockResolvedValueOnce(mockUser).mockRejectedValue(new ApiError("Session expired", 401))
+    const fetchSales = vi.fn().mockResolvedValueOnce("Sales list").mockRejectedValue(new ApiError("Session expired", 401))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const Sales = () => {
+      const query = useQuery({ queryKey: ["sales"], queryFn: fetchSales })
+      return <button onClick={() => query.refetch()}>{query.data as string}</button>
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/dashboard"]}>
+          <AuthProvider>
+            <Routes>
+              <Route path="/login" element={<div>Login Page</div>} />
+              <Route element={<ProtectedRoute />}>
+                <Route path="/dashboard" element={<Sales />} />
+              </Route>
+            </Routes>
+          </AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    fireEvent.click(await screen.findByText("Sales list"))
+
+    expect(await screen.findByText("Login Page")).toBeInTheDocument()
+    expect(client.getQueryData(["sales"])).toBeUndefined()
   })
 })

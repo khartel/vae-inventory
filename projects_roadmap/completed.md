@@ -703,3 +703,14 @@ PostgreSQL does not index foreign keys by itself, so opening one sale scanned ev
 - **Little or no change**: monthly report, price changes over 30 days, customer list and 7 days of stock movements. The customer list loads every customer's full sales history to work out balances; that is the next thing to look at if it feels slow.
 - **Not shown to help yet**: `ReturnItem(returnId)` was not used at this size, and purchase receipts were not in the benchmark. Both are kept because the app looks rows up that way.
 - **Verification**: backend 17 suites / 124 tests; schema and migrations match. No frontend changes.
+
+---
+
+### Changing your password signs out other devices (2026-12-23 — verified locally)
+
+- **Problem**: changing your own password left every existing login working, for up to 30 days with "remember me".
+- **Server**: `updatePassword` raises `tokenVersion` in the same update as the new password and returns a replacement session for the device making the change. The new cookie ends when the old session would have, so "remember me" is kept but never extended. A wrong current password signs nobody out.
+- **App**: when a page's request returns 401, the app now rechecks `/auth/me`, clears cached data and goes to the login page. Before, an ended session left the old screens up with error messages.
+- **Tests**: the shared `helpers.js` now uses the cookie returned by the password change, since the old one is revoked.
+- **Verification**: backend 17 suites / 125 tests; frontend 19 files / 81 tests; `tsc`, lint and build clean. Two-browser walkthrough: the changing device stayed logged in after a reload, the other went to login without a reload, the old password was refused.
+- **Found, not changed**: emailed reset links can be reused for 30 minutes; see `todo.md`.

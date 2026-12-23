@@ -1,6 +1,8 @@
 # Current backlog
 
-Latest work (2026-12-23): Lookup indexes on branch `perf/database-indexes`, based on `fix/pdf-currency-symbols`; not committed or deployed. **Adds migration `20261223200000_lookup_indexes`: run `npx prisma migrate deploy`.** Details in `completed.md`.
+Latest work (2026-12-23): Changing your own password now signs out other devices, on branch `fix/password-change-sessions`, based on `perf/database-indexes`; not committed or deployed. No migration.
+
+Previous batch (2026-12-23): Lookup indexes on branch `perf/database-indexes` (`f5a6740`), based on `fix/pdf-currency-symbols`; not pushed or deployed. **Adds migration `20261223200000_lookup_indexes`: run `npx prisma migrate deploy`.** Details in `completed.md`.
 
 Previous batch (2026-12-23): PDF currency signs fixed on branch `fix/pdf-currency-symbols` (`d76f054`), based on `feat/price-change-log`; not pushed. Frontend only, no migration.
 
@@ -10,7 +12,7 @@ Previous batch (2026-12-23): Sales-safety and business-timezone batch, implement
 
 Open findings from the 2026-12-23 codebase review, in suggested order:
 
-- [ ] Revoke other sessions when a user changes their own password (reset already does).
+- [ ] Make emailed password-reset links single-use. A link keeps working for its full 30 minutes, even after it has been used or the password has been changed. Tie the token to `tokenVersion`; the 5-minute pending-2FA token has the same gap.
 - [ ] Move sales money from `Float` to `Decimal` (purchasing already uses it); a pack of 12 at 1,000 currently stores 999.9996.
 - [ ] Update dependencies flagged by `npm audit` (start with `axios`, `zod`, `proxy-addr`, React Router).
 - [ ] Confirm on the live demo that `req.ip` is the real client behind Vercel + Render (`trust proxy` is 1). If not, logged-out traffic and the login limit are shared by everyone.

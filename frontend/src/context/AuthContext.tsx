@@ -13,6 +13,8 @@ import { ApiError } from "@/lib/api-client"
 // so the choice survives page reloads.
 const ACTIVE_BUSINESS_KEY = "d-inventory:active-business-id"
 
+const isUnauthorized = (error: unknown) => error instanceof ApiError && error.statusCode === 401
+
 // Public shape of the auth context consumed via `useAuth()`.
 interface AuthContextValue {
   /** Currently logged-in user (with their business memberships), or null if not authenticated. */
@@ -63,9 +65,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     staleTime: 5 * 60 * 1000,
   })
 
-  const user = meQuery.data ?? null
-  const sessionError =
-    !user && meQuery.isError && !(meQuery.error instanceof ApiError && meQuery.error.statusCode === 401)
+  // A 401 ends the session even when an earlier user is still cached, e.g.
+  // after the password was changed on another device.
+  const loggedOut = isUnauthorized(meQuery.error)
+  const user = loggedOut ? null : (meQuery.data ?? null)
+  const sessionError = !user && meQuery.isError && !loggedOut
+
+  // When any page's data request says the session is over, check /auth/me
+  // straight away instead of leaving the page full of errors.
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "error" || event.query.queryKey[0] === "auth") return
+        if (isUnauthorized(event.action.error) && queryClient.getQueryData(["auth", "me"])) queryClient.invalidateQueries({ queryKey: ["auth", "me"] })
+      }),
+    [queryClient]
+  )
+
+  // Don't leave this user's data behind for whoever logs in next.
+  const sessionEnded = loggedOut && !!meQuery.data
+  useEffect(() => {
+    if (sessionEnded) queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "auth" })
+  }, [sessionEnded, queryClient])
 
   const setActiveBusinessId = (id: string | null) => {
     setActiveBusinessIdState(id)

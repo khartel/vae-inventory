@@ -54,7 +54,7 @@ const extractSessionPayload = (req) => {
  * `Authorization: Bearer <token>` header first, falling back to the
  * `token` cookie. On success, attaches the decoded payload as `req.user`
  * and calls next(). On failure (missing/expired/invalid token, or a token
- * revoked via logout - see the tokenVersion check below), responds with
+ * revoked via logout or a password change - see the tokenVersion check below), responds with
  * 401 and does not call next().
  */
 const authenticate = async (req, res, next) => {
@@ -81,7 +81,7 @@ const authenticate = async (req, res, next) => {
       });
     }
 
-    // Reject tokens revoked by a logout since they were issued. Tokens
+    // Reject tokens revoked by a logout or password change since they were issued. Tokens
     // signed before the tokenVersion claim existed have no claim at all,
     // so they're treated as version 0 (matching a fresh account's default)
     // rather than being force-invalidated by this change.
