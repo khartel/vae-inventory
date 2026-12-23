@@ -679,3 +679,27 @@ Staff can change a price or give a discount at the register, and nothing recorde
 - **Fix**: `frontend/src/lib/pdf.ts` embeds subsets of Noto Sans regular and bold (`src/assets/fonts/`, SIL Open Font License included). All eight exports go through this file. The fonts are about 80 KB each before compression and load only with the pages that export PDFs. The stock "5 → 8" arrow, absent from the font, prints as "->".
 - **Still not covered**: currency signs for AFN, AMD, BDT, KGS, KHR and THB, and names in non-Latin scripts such as Arabic (basic Cyrillic works). None worked before either.
 - **Verification**: frontend 19 files / 80 tests, `tsc`, lint and build clean. All seven report PDFs and the Stock Movements PDF exported from the production build in a headless browser; text extracted with no garbled characters.
+
+---
+
+### Database lookup indexes (2026-12-23 — verified locally)
+
+PostgreSQL does not index foreign keys by itself, so opening one sale scanned every sale line in the database.
+
+- **Added** (migration `20261223200000_lookup_indexes`, indexes only, no data changes): `Transaction(businessId, createdAt)`, `Transaction(customerId)`, `TransactionItem(transactionId)`, `TransactionItem(productId)`, `CreditPayment(transactionId)`, `Return(transactionId)`, `ReturnItem(returnId)`, `StockMovement(businessId, createdAt)`, `WarehouseStock(productId)`, `PurchaseReceiptItem(receiptId)`.
+- **Chosen from the queries the app runs**, not every foreign key; each extra index costs a little on every write.
+- **Measured** on a disposable database (2 businesses, 80,000 sales, 240,000 sale lines; service-call median of 7, local machine):
+
+| Action | Before | After |
+|---|---|---|
+| Open one sale | 18.9 ms | 3.7 ms |
+| Recent sales page | 64.2 ms | 9.0 ms |
+| Dashboard summary | 59.1 ms | 10.8 ms |
+| Daily report | 54.4 ms | 6.4 ms |
+| Product page | 36.3 ms | 11.6 ms |
+| Customer page | 51.2 ms | 17.8 ms |
+| Record a sale | 43.1 ms | 7.0 ms |
+
+- **Little or no change**: monthly report, price changes over 30 days, customer list and 7 days of stock movements. The customer list loads every customer's full sales history to work out balances; that is the next thing to look at if it feels slow.
+- **Not shown to help yet**: `ReturnItem(returnId)` was not used at this size, and purchase receipts were not in the benchmark. Both are kept because the app looks rows up that way.
+- **Verification**: backend 17 suites / 124 tests; schema and migrations match. No frontend changes.

@@ -1,6 +1,8 @@
 # Current backlog
 
-Latest work (2026-12-23): PDF currency signs fixed on branch `fix/pdf-currency-symbols`, based on `feat/price-change-log`; not committed. Frontend only, no migration.
+Latest work (2026-12-23): Lookup indexes on branch `perf/database-indexes`, based on `fix/pdf-currency-symbols`; not committed or deployed. **Adds migration `20261223200000_lookup_indexes`: run `npx prisma migrate deploy`.** Details in `completed.md`.
+
+Previous batch (2026-12-23): PDF currency signs fixed on branch `fix/pdf-currency-symbols` (`d76f054`), based on `feat/price-change-log`; not pushed. Frontend only, no migration.
 
 Previous batch (2026-12-23): Price-change report on branch `feat/price-change-log` (`ea2487f`), which is based on `fix/sales-safety-and-timezones`; not pushed or deployed. **Adds migration `20261223180000_transaction_item_catalog_price`: run `npx prisma migrate deploy`, `npx prisma generate`, then restart the backend before using it.** Details in `completed.md`.
 
@@ -8,7 +10,6 @@ Previous batch (2026-12-23): Sales-safety and business-timezone batch, implement
 
 Open findings from the 2026-12-23 codebase review, in suggested order:
 
-- [ ] Add indexes for sales/sale-item lookups (`Transaction(businessId, createdAt)`, `TransactionItem(transactionId)`, and other unindexed foreign keys used by reports).
 - [ ] Revoke other sessions when a user changes their own password (reset already does).
 - [ ] Move sales money from `Float` to `Decimal` (purchasing already uses it); a pack of 12 at 1,000 currently stores 999.9996.
 - [ ] Update dependencies flagged by `npm audit` (start with `axios`, `zod`, `proxy-addr`, React Router).

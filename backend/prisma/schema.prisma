@@ -230,6 +230,7 @@ model WarehouseStock {
   product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@unique([warehouseId, productId])
+  @@index([productId])
 }
 
 // ─────────────────────────────────────────
@@ -289,6 +290,8 @@ model Transaction {
   returns       Return[]
 
   @@unique([businessId, clientRequestId])
+  @@index([businessId, createdAt])
+  @@index([customerId])
 }
 
 // ─────────────────────────────────────────
@@ -304,6 +307,8 @@ model CreditPayment {
 
   transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
   recordedBy  User        @relation(fields: [recordedById], references: [id], onDelete: Cascade)
+
+  @@index([transactionId])
 }
 
 // ─────────────────────────────────────────
@@ -335,6 +340,9 @@ model TransactionItem {
   transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
   product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
   returnItems ReturnItem[]
+
+  @@index([transactionId])
+  @@index([productId])
 }
 
 // ─────────────────────────────────────────
@@ -359,6 +367,8 @@ model Return {
   processedBy   User            @relation(fields: [processedById], references: [id], onDelete: Cascade)
   items         ReturnItem[]
   stockMovements StockMovement[]
+
+  @@index([transactionId])
 }
 
 model ReturnItem {
@@ -373,6 +383,8 @@ model ReturnItem {
 
   return          Return          @relation(fields: [returnId], references: [id], onDelete: Cascade)
   transactionItem TransactionItem @relation(fields: [transactionItemId], references: [id], onDelete: Cascade)
+
+  @@index([returnId])
 }
 
 // ─────────────────────────────────────────
@@ -418,6 +430,7 @@ model StockMovement {
   return        Return?    @relation(fields: [returnId], references: [id], onDelete: SetNull)
 
   @@index([businessId, batchId])
+  @@index([businessId, createdAt])
 }
 
 // ─────────────────────────────────────────
@@ -527,4 +540,6 @@ model PurchaseReceiptItem {
   quantity Decimal @db.Decimal(16, 4)
   receipt PurchaseReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
   orderItem PurchaseOrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([receiptId])
 }
