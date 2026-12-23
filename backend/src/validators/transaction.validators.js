@@ -52,6 +52,12 @@ const createTransactionSchema = {
             // quantitySold/unitPrice above must already be in base-unit terms.
             unitLabel: z.string().trim().optional(),
             unitQuantity: z.coerce.number().positive().optional(),
+            // Price of one whole pack. The line total comes from this when
+            // sent, since dividing a pack price per piece loses kobo.
+            packPrice: z.coerce.number().positive("Pack price must be greater than 0").optional(),
+          }).refine((item) => item.packPrice == null || item.unitQuantity != null, {
+            message: "Pack quantity is required with a pack price",
+            path: ["unitQuantity"],
           })
         )
         .min(1, "At least one item is required"),

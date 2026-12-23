@@ -1,6 +1,8 @@
 # Current backlog
 
-Latest work (2026-12-23): Single-use password-reset links on branch `fix/single-use-reset-links`, based on `fix/password-change-sessions`; not committed or deployed. No migration.
+Latest work (2026-12-23): Exact sale money on branch `fix/exact-sale-amounts`, based on `fix/single-use-reset-links`; not committed or deployed. **Adds migration `20261223210000_exact_sale_money`, which converts existing amounts: back up first, then run `npx prisma migrate deploy`, `npx prisma generate` and restart the backend.** Details in `completed.md`, rule in `decisions.md` ADR-27.
+
+Previous batch (2026-12-23): Single-use password-reset links on branch `fix/single-use-reset-links`, based on `fix/password-change-sessions` (`2a6e6e8`); all six branches pushed, not merged or deployed. No migration.
 
 Previous batch (2026-12-23): Changing your own password now signs out other devices, on branch `fix/password-change-sessions` (`1f363c4`), based on `perf/database-indexes`; not pushed or deployed. No migration.
 
@@ -15,7 +17,7 @@ Previous batch (2026-12-23): Sales-safety and business-timezone batch, implement
 Open findings from the 2026-12-23 codebase review, in suggested order:
 
 - [ ] Low priority: the 5-minute token between the password and 2FA steps of a login survives a password change. It still needs the authenticator code. Could carry `tokenVersion` like reset links do.
-- [ ] Move sales money from `Float` to `Decimal` (purchasing already uses it); a pack of 12 at 1,000 currently stores 999.9996.
+- [ ] Product prices, cost prices and all quantities are still `Float`. Sales copy prices as exact decimals, so this does not affect recorded money.
 - [ ] Update dependencies flagged by `npm audit` (start with `axios`, `zod`, `proxy-addr`, React Router).
 - [ ] Confirm on the live demo that `req.ip` is the real client behind Vercel + Render (`trust proxy` is 1). If not, logged-out traffic and the login limit are shared by everyone.
 

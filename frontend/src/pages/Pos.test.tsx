@@ -73,7 +73,7 @@ test("records the agreed discounted pack price in base units and opens its recei
   expect(screen.getByText(formatMoney(12, "USD"))).toBeInTheDocument()
   fireEvent.click(charge(108))
   await screen.findByText("Sale complete")
-  expect(transactions.createTransaction).toHaveBeenCalledWith("business-a", expect.objectContaining({ paymentMethod: "CASH", amountTendered: 120, items: [{ productId: product.id, quantitySold: 12, unitPrice: 9, discountPercent: 10, unitLabel: "dozen", unitQuantity: 1 }] }))
+  expect(transactions.createTransaction).toHaveBeenCalledWith("business-a", expect.objectContaining({ paymentMethod: "CASH", amountTendered: 120, items: [{ productId: product.id, quantitySold: 12, unitPrice: 9, discountPercent: 10, unitLabel: "dozen", unitQuantity: 1, packPrice: 108 }] }))
   fireEvent.click(screen.getByRole("button", { name: "Print receipt" }))
   expect(screen.getByText("Receipt sale-a")).toBeInTheDocument()
 })

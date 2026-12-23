@@ -10,6 +10,7 @@ import { useAuth } from "@/context/AuthContext"
 import { useActiveBusiness } from "@/hooks/useActiveBusiness"
 import { ApiError } from "@/lib/api-client"
 import { formatDateTime, formatMoney } from "@/lib/format"
+import { cartTotal } from "@/lib/money"
 import { generateRequestId } from "@/lib/request-id"
 import { EmptyState } from "@/components/EmptyState"
 import { ErrorState } from "@/components/ErrorState"
@@ -53,7 +54,7 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
   const requestId = useRef<string | null>(null)
   const productsQuery = useQuery({ queryKey: ["products", businessId], queryFn: () => productService.getProducts(businessId) })
   const products = productsQuery.data ?? []
-  const total = Math.round(cart.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0) * 100) / 100
+  const total = cartTotal(cart)
 
   const resetTicket = () => {
     requestId.current = null
@@ -85,7 +86,8 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
     setCart((previous) => {
       const existing = previous.find((line) => line.productId === product.id && line.unit === unit.label)
       if (existing) return previous.map((line) => line === existing ? { ...line, quantity: line.quantity + quantity, availableStock } : line)
-      const price = product.price * unit.factor
+      // 6 decimals, as stored: drops float residue such as 1984.1999999999998.
+      const price = Number((product.price * unit.factor).toFixed(6))
       return [...previous, { productId: product.id, name: product.name, unit: unit.label, unitFactor: unit.factor, quantity, catalogPrice: price, unitPrice: price, availableStock }]
     })
     return true
@@ -118,7 +120,7 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
         quantitySold: line.quantity * line.unitFactor,
         unitPrice: Math.round((line.unitPrice / line.unitFactor) * 10000) / 10000,
         discountPercent: line.discountPercent,
-        ...(line.unitFactor !== 1 && { unitLabel: line.unit, unitQuantity: line.quantity }),
+        ...(line.unitFactor !== 1 && { unitLabel: line.unit, unitQuantity: line.quantity, packPrice: line.unitPrice }),
       })),
     }),
     onSuccess: (transaction) => {

@@ -9,7 +9,7 @@
  * and `balanceDue` remain distinct and accurate.
  */
 
-const round2 = (value) => Math.round(value * 100) / 100;
+const { roundMoney } = require("./money");
 
 /**
  * Computes `amountPaid`, `creditReductionFromReturns`, `cashRefunded`,
@@ -23,23 +23,23 @@ const round2 = (value) => Math.round(value * 100) / 100;
  * @returns {{ amountPaid: number, creditReductionFromReturns: number, cashRefunded: number, netPaid: number, balanceDue: number }}
  */
 const computeCreditStats = (transaction) => {
-  const amountPaid = round2(
+  const amountPaid = roundMoney(
     (transaction.payments || []).reduce((sum, p) => sum + p.amount, 0)
   );
-  const creditReductionFromReturns = round2(
+  const creditReductionFromReturns = roundMoney(
     (transaction.returns || [])
       .filter((r) => r.refundMethod === "CREDIT_BALANCE")
       .reduce((sum, r) => sum + (r.refundAmount - (r.cashRefundAmount ?? 0)), 0)
   );
-  const cashRefunded = round2(
+  const cashRefunded = roundMoney(
     (transaction.returns || []).reduce(
       (sum, r) =>
         sum + (r.refundMethod === "CASH" ? r.refundAmount : (r.cashRefundAmount ?? 0)),
       0
     )
   );
-  const netPaid = round2(Math.max(0, amountPaid - cashRefunded));
-  const balanceDue = round2(
+  const netPaid = roundMoney(Math.max(0, amountPaid - cashRefunded));
+  const balanceDue = roundMoney(
     transaction.totalAmount - amountPaid - creditReductionFromReturns
   );
 

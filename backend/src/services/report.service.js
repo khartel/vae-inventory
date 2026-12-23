@@ -1,5 +1,6 @@
 const prisma = require("../utils/prisma");
 const { getThresholdSettings, resolveLowStockThreshold } = require("../utils/lowStockThreshold");
+const { roundReportMoney } = require("../utils/money");
 const { stripTransactionInternalFields } = require("../utils/transactionResponse");
 const {
   getBusinessTimezone,
@@ -164,7 +165,7 @@ const getDailyReport = async (businessId, date) => {
   const allItems = transactions.flatMap((t) => t.items);
   const dayCostProfit = computeCostProfit(allItems);
 
-  return {
+  return roundReportMoney({
     date: reportDate,
     summary: {
       totalAmount,
@@ -185,7 +186,7 @@ const getDailyReport = async (businessId, date) => {
     byProduct: Object.values(productMap).sort(
       (a, b) => b.totalRevenue - a.totalRevenue
     ),
-  };
+  });
 };
 
 /**
@@ -312,7 +313,7 @@ const getWeeklyReport = async (businessId, date) => {
     });
   });
 
-  return {
+  return roundReportMoney({
     weekStart,
     weekEnd,
     summary: {
@@ -334,7 +335,7 @@ const getWeeklyReport = async (businessId, date) => {
     byProduct: Object.values(productMap).sort(
       (a, b) => b.totalRevenue - a.totalRevenue
     ),
-  };
+  });
 };
 
 /**
@@ -470,7 +471,7 @@ const getMonthlyReport = async (businessId, year, month) => {
     });
   });
 
-  return {
+  return roundReportMoney({
     month: monthLabel,
     monthStart,
     monthEnd,
@@ -494,7 +495,7 @@ const getMonthlyReport = async (businessId, year, month) => {
     byProduct: Object.values(productMap).sort(
       (a, b) => b.totalRevenue - a.totalRevenue
     ),
-  };
+  });
 };
 
 /**
@@ -618,13 +619,13 @@ const getEmployeeReport = async (businessId, startDate, endDate) => {
     };
   });
 
-  return {
+  return roundReportMoney({
     startDate: formattedStart,
     endDate: formattedEnd,
     employees: employeeReports.sort(
       (a, b) => b.summary.totalAmount - a.summary.totalAmount
     ),
-  };
+  });
 };
 
 /**
@@ -747,7 +748,7 @@ const getProductReport = async (businessId, startDate, endDate) => {
     };
   });
 
-  return {
+  return roundReportMoney({
     startDate: formattedStart,
     endDate: formattedEnd,
     totalProducts: productsWithStock.length,
@@ -757,7 +758,7 @@ const getProductReport = async (businessId, startDate, endDate) => {
     mostQuantitySold: [...productsWithStock].sort(
       (a, b) => b.totalQuantity - a.totalQuantity
     ),
-  };
+  });
 };
 
 const roundTo = (value, decimals) => {

@@ -724,3 +724,14 @@ PostgreSQL does not index foreign keys by itself, so opening one sale scanned ev
 - **Side effect**: logging out also raises `tokenVersion`, so it cancels an unused link. Links sent before this version is deployed stop working; the user requests another.
 - **Page**: the refusal says the link has expired or been used, and the reset page now has a "Request a new link" link.
 - **Verification**: backend 18 suites / 129 tests, including simultaneous use; frontend 81 tests; `tsc`, lint and build clean; reset page walked through in a browser. Real email delivery was not tested; the email send was mocked.
+
+---
+
+### Exact sale amounts (2026-12-23 — verified locally)
+
+- **Problem**: see ADR-27. Twenty dozen at 1,000 were stored as 19,999.992, and returning a 1,000 line in three parts refunded 999.99.
+- **Changed**: exact columns for sales, sale lines, credit payments and returns; pack prices sent and totalled whole; staged returns add up to the full line; report, dashboard and customer totals rounded so exports carry no float residue. Older registers that send no `packPrice` still work.
+- **Migration**: `20261223210000_exact_sale_money` rounds existing rows, repairing values such as 999.9996. Checked by converting old-style rows, including a part-paid credit sale that then settled exactly.
+- **Verification**: backend 19 suites / 136 tests; frontend 20 files / 84 tests; `tsc`, lint and build clean; schema and migrations match. Register and server rounding agreed on 300,000 random sales. Browser: 20 dozen charged, saved and printed as exactly 20,000.00.
+- **Found while checking**: basket prices could carry float residue (1984.1999999999998) and round differently from the server; now cleaned when an item is added.
+- **Cost**: turning decimals into numbers makes money-heavy reads slower. With 80,000 sales the monthly report went from 113 to 222 ms and the customer list from 91 to 183 ms.

@@ -2,6 +2,7 @@ const { createHash } = require("node:crypto");
 const prisma = require("../utils/prisma");
 const AppError = require("../utils/AppError");
 const { recordAudit } = require("../utils/auditLog");
+const { roundMoney, lineTotal, packUnitPrice, returnValue, roundReportMoney } = require("../utils/money");
 const { computeCreditStats, withCreditStats } = require("../utils/creditBalance");
 const {
   withTransactionCostVisibility,
@@ -41,6 +42,8 @@ const hashSaleRequest = ({
         discountPercent: item.discountPercent != null ? Number(item.discountPercent) : null,
         unitLabel: item.unitLabel?.trim() || null,
         unitQuantity: item.unitQuantity != null ? Number(item.unitQuantity) : null,
+        // Only when sent, so sales recorded before it existed still match.
+        ...(item.packPrice != null && { packPrice: Number(item.packPrice) }),
       }))
       .sort(
         (a, b) =>
@@ -49,7 +52,8 @@ const hashSaleRequest = ({
           a.unitPrice - b.unitPrice ||
           (a.discountPercent ?? -1) - (b.discountPercent ?? -1) ||
           (a.unitLabel ?? "").localeCompare(b.unitLabel ?? "") ||
-          (a.unitQuantity ?? -1) - (b.unitQuantity ?? -1)
+          (a.unitQuantity ?? -1) - (b.unitQuantity ?? -1) ||
+          (a.packPrice ?? -1) - (b.packPrice ?? -1)
       ),
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
@@ -144,9 +148,11 @@ const lockTransaction = async (tx, transactionId, businessId) => {
  * @param {"CASH"|"TRANSFER"|"CREDIT"} params.paymentMethod
  * @param {string} [params.customerId] - Required for CREDIT; must be an existing customer of this business.
  * @param {string} [params.customerName] - Free-text name, CASH/TRANSFER only; blank defaults to "Casual Customer".
- * @param {Array<{productId: string, quantitySold: number, unitPrice: number, discountPercent?: number, unitLabel?: string, unitQuantity?: number}>} params.items
+ * @param {Array<{productId: string, quantitySold: number, unitPrice: number, discountPercent?: number, unitLabel?: string, unitQuantity?: number, packPrice?: number}>} params.items
  *   `unitLabel`/`unitQuantity` are display-only passthroughs (e.g. "2
  *   dozen") - `quantitySold`/`unitPrice` must already be in base-unit terms.
+ *   `packPrice` is the price of one pack; when given, the line total is
+ *   `packPrice` x `unitQuantity`, exactly what the customer was charged.
  * @param {string} [params.notes]
  * @param {number} [params.amountTendered] - What the customer physically
  *   handed over; only meaningful (and only stored) for CASH sales. Ignored
@@ -231,12 +237,20 @@ const createTransaction = async ({
           throw new AppError(`Price for "${product.name}" must be greater than 0`);
         }
 
+        const soldByPack = item.packPrice != null;
+        const unitPrice = soldByPack
+          ? packUnitPrice(item.packPrice, item.unitQuantity, item.quantitySold)
+          : item.unitPrice;
+        if (Math.abs(unitPrice - item.unitPrice) > 0.0001) {
+          throw new AppError(`Pack price for "${product.name}" doesn't match its unit price`);
+        }
+
         return {
           productId: item.productId,
           productName: product.name,
           productUnit: product.unit,
           quantitySold: item.quantitySold,
-          unitPrice: item.unitPrice,
+          unitPrice,
           // Snapshotted so a later edit to the product's cost price never
           // rewrites this sale's historical profit - same reasoning as
           // productName/productUnit above. Null if the product has no cost
@@ -246,7 +260,9 @@ const createTransaction = async ({
           // The set price right now, always from the database rather than the
           // client, so a price changed at the till is visible to managers.
           catalogPrice: product.price,
-          subtotal: item.quantitySold * item.unitPrice,
+          subtotal: soldByPack
+            ? lineTotal(item.packPrice, item.unitQuantity)
+            : lineTotal(item.unitPrice, item.quantitySold),
           discountPercent: item.discountPercent ?? null,
           unitLabel: item.unitLabel ?? null,
           unitQuantity: item.unitQuantity ?? null,
@@ -266,24 +282,24 @@ const createTransaction = async ({
       );
     }
 
-    const totalAmount = itemsWithDetails.reduce(
-      (sum, item) => sum + item.subtotal,
-      0
+    const totalAmount = roundMoney(
+      itemsWithDetails.reduce((sum, item) => sum + item.subtotal, 0)
     );
 
     // Only CASH sales tender physical money that could warrant giving change;
     // silently ignore it for TRANSFER/CREDIT rather than rejecting it, same as
     // how customerName is silently optional outside CREDIT.
     let changeGiven = null;
-    if (paymentMethod === "CASH" && amountTendered != null) {
-      if (amountTendered < totalAmount - 0.01) {
+    const storedAmountTendered =
+      paymentMethod === "CASH" && amountTendered != null ? roundMoney(amountTendered) : null;
+    if (storedAmountTendered != null) {
+      if (storedAmountTendered < totalAmount) {
         throw new AppError(
-          `Amount received (${amountTendered}) is less than the total (${totalAmount})`
+          `Amount received (${storedAmountTendered}) is less than the total (${totalAmount})`
         );
       }
-      changeGiven = Math.round((amountTendered - totalAmount) * 100) / 100;
+      changeGiven = roundMoney(storedAmountTendered - totalAmount);
     }
-    const storedAmountTendered = paymentMethod === "CASH" ? (amountTendered ?? null) : null;
 
     const trimmedCustomerName = customerName?.trim();
 
@@ -506,8 +522,7 @@ const getTransactionById = async (transactionId, businessId, options = {}) => {
 /**
  * Record a payment against a CREDIT sale — either the full remaining
  * balance in one go, or a partial amount if the customer is paying it off
- * over time. Once cumulative payments cover the total (within a 1-cent
- * tolerance for float rounding), the sale is marked settled (`paidAt` set).
+ * over time. Once cumulative payments cover the total, the sale is marked settled (`paidAt` set).
  * Creating the CreditPayment row and updating the transaction's `paidAt`
  * happen in one `$transaction` so a payment can never be recorded without
  * the settlement status being kept consistent with it.
@@ -515,13 +530,14 @@ const getTransactionById = async (transactionId, businessId, options = {}) => {
  * @param {string} transactionId - Must be a CREDIT-payment-method sale.
  * @param {string} businessId - Scopes the lookup to this business.
  * @param {{amount: number, recordedById: string}} payment - Amount must be
- *   > 0 and not exceed the outstanding balance (with a small tolerance).
+ *   > 0 and not exceed the outstanding balance.
  * @param {{includeCostPrice?: boolean}} [options] - Manager-only response option; costs are hidden by default.
  * @returns {Promise<object>} The updated transaction with refreshed credit stats.
  * @throws {AppError} 404 if not found; error if not a CREDIT sale, already
  *   fully paid, amount <= 0, or amount exceeds the outstanding balance.
  */
-const recordCreditPayment = async (transactionId, businessId, { amount, recordedById }, options = {}) => {
+const recordCreditPayment = async (transactionId, businessId, { amount: rawAmount, recordedById }, options = {}) => {
+  const amount = roundMoney(rawAmount);
   if (amount <= 0) {
     throw new AppError("Payment amount must be greater than 0");
   }
@@ -550,11 +566,11 @@ const recordCreditPayment = async (transactionId, businessId, { amount, recorded
       throw new AppError("This sale has already been fully paid");
     }
 
-    if (amount > balanceDue + 0.01) {
+    if (amount > balanceDue) {
       throw new AppError(`Payment can't exceed the outstanding balance of ${balanceDue}`);
     }
 
-    const isNowSettled = amount >= balanceDue - 0.01;
+    const isNowSettled = amount === balanceDue;
 
     await tx.creditPayment.create({
       data: { transactionId, amount, recordedById },
@@ -605,7 +621,7 @@ const undoCreditPayment = async (transactionId, paymentId, businessId, actorId, 
       payments: remainingPayments,
     });
 
-    if (Math.round((cashRefunded - remainingPaid) * 100) > 0) {
+    if (cashRefunded > remainingPaid) {
       throw new AppError(
         `Cannot undo this payment because ${cashRefunded} has already been refunded in cash`,
         400
@@ -616,7 +632,7 @@ const undoCreditPayment = async (transactionId, paymentId, businessId, actorId, 
 
     const result = await tx.transaction.update({
       where: { id: transactionId },
-      data: { paidAt: balanceDue <= 0.01 ? (transaction.paidAt ?? new Date()) : null },
+      data: { paidAt: balanceDue <= 0 ? (transaction.paidAt ?? new Date()) : null },
       include: TRANSACTION_INCLUDE,
     });
 
@@ -701,10 +717,10 @@ const createReturn = async (transactionId, businessId, { items, refundMethod, re
         throw new AppError(`Item ${transactionItemId} does not belong to this sale`, 404);
       }
 
-      const alreadyReturned = transaction.returns
+      const earlierReturns = transaction.returns
         .flatMap((r) => r.items)
-        .filter((ri) => ri.transactionItemId === transactionItemId)
-        .reduce((sum, ri) => sum + ri.quantityReturned, 0);
+        .filter((ri) => ri.transactionItemId === transactionItemId);
+      const alreadyReturned = earlierReturns.reduce((sum, ri) => sum + ri.quantityReturned, 0);
 
       const returnable = transactionItem.quantitySold - alreadyReturned;
       if (quantityReturned > returnable + 0.0001) {
@@ -713,15 +729,20 @@ const createReturn = async (transactionId, businessId, { items, refundMethod, re
         );
       }
 
-      // Proportional to the item's actual subtotal (not a re-derived catalog
+      // Based on the item's actual subtotal (not a re-derived catalog
       // price), so a sale-time discount is inherently respected.
-      const refundAmount =
-        Math.round((quantityReturned * (transactionItem.subtotal / transactionItem.quantitySold)) * 100) / 100;
+      const refundAmount = returnValue({
+        subtotal: transactionItem.subtotal,
+        quantitySold: transactionItem.quantitySold,
+        alreadyReturned,
+        alreadyRefunded: earlierReturns.reduce((sum, ri) => sum + ri.refundAmount, 0),
+        quantityReturned,
+      });
 
       return { transactionItem, quantityReturned, refundAmount };
     });
 
-    const totalRefundAmount = Math.round(returnItems.reduce((sum, ri) => sum + ri.refundAmount, 0) * 100) / 100;
+    const totalRefundAmount = roundMoney(returnItems.reduce((sum, ri) => sum + ri.refundAmount, 0));
     const { balanceDue, netPaid } = computeCreditStats(transaction);
     let cashRefundAmount = 0;
 
@@ -732,16 +753,14 @@ const createReturn = async (transactionId, businessId, { items, refundMethod, re
       if (balanceDue <= 0) {
         throw new AppError("This sale is already fully paid — record a cash refund instead");
       }
-      const balanceReduction = Math.round(Math.min(totalRefundAmount, balanceDue) * 100) / 100;
-      const rawCashRefund = Math.round(Math.max(0, totalRefundAmount - balanceReduction) * 100) / 100;
-      if (rawCashRefund > netPaid + 0.01) {
+      cashRefundAmount = roundMoney(Math.max(0, totalRefundAmount - balanceDue));
+      if (cashRefundAmount > netPaid) {
         throw new AppError(
-          `Cash refund remainder (${rawCashRefund}) cannot exceed the net amount paid (${netPaid})`
+          `Cash refund remainder (${cashRefundAmount}) cannot exceed the net amount paid (${netPaid})`
         );
       }
-      cashRefundAmount = rawCashRefund > netPaid ? netPaid : rawCashRefund;
     } else if (refundMethod === "CASH" && transaction.paymentMethod === "CREDIT") {
-      if (totalRefundAmount > netPaid + 0.01) {
+      if (totalRefundAmount > netPaid) {
         throw new AppError(
           netPaid <= 0
             ? "Cannot refund cash on an unpaid credit sale — reduce the credit balance instead"
@@ -807,16 +826,16 @@ const createReturn = async (transactionId, businessId, { items, refundMethod, re
       });
     }
 
-    // A CREDIT_BALANCE return that brings the balance to ~0 settles the
+    // A CREDIT_BALANCE return that brings the balance to 0 settles the
     // sale, same threshold/reasoning as recordCreditPayment.
     const balanceReduction =
       refundMethod === "CREDIT_BALANCE"
-        ? Math.round((totalRefundAmount - cashRefundAmount) * 100) / 100
+        ? roundMoney(totalRefundAmount - cashRefundAmount)
         : 0;
     const isNowSettled =
       refundMethod === "CREDIT_BALANCE" &&
       !transaction.paidAt &&
-      balanceDue - balanceReduction <= 0.01;
+      balanceReduction >= balanceDue;
 
     const result = await tx.transaction.update({
       where: { id: transactionId },
@@ -968,7 +987,7 @@ const getTransactionSummary = async (businessId, now = new Date(Date.now())) => 
     });
   });
 
-  return {
+  return roundReportMoney({
     today: {
       totalAmount: todayTotal,
       transactionCount: todayTransactions.length,
@@ -981,14 +1000,14 @@ const getTransactionSummary = async (businessId, now = new Date(Date.now())) => 
       (a, b) => b.totalRevenue - a.totalRevenue
     ),
     weekly: {
-      totalAmount: weeklyTotal._sum.totalAmount || 0,
+      totalAmount: Number(weeklyTotal._sum.totalAmount ?? 0),
       transactionCount: weeklyTotal._count,
     },
     monthly: {
-      totalAmount: monthlyTotal._sum.totalAmount || 0,
+      totalAmount: Number(monthlyTotal._sum.totalAmount ?? 0),
       transactionCount: monthlyTotal._count,
     },
-  };
+  });
 };
 
 module.exports = {

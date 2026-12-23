@@ -157,3 +157,9 @@ Chronological. Each entry: context → decision → consequences. Treat these as
 **Context**: "Today" depended on the server's zone, so a 00:30 Lagos sale landed on the previous day on a UTC host.
 **Decision**: Each business has a timezone, resolved at read time. Date maths goes through `businessTime.js` (backend) and `business-date.ts` (frontend).
 **Consequences**: Don't use `toISOString().slice(...)` or server-local date functions for calendar dates. Changing a business's timezone regroups its past sales by day; it does not alter them. Countries with several zones fall back to UTC until one is chosen.
+
+## ADR-27: Sale money is exact decimal in the database and plain numbers in code (2026-12-23)
+
+**Context**: Amounts were `Float`, and a pack price was divided per piece then multiplied back, so a 1,000 dozen was stored as 999.9996.
+**Decision**: Amounts are `Decimal(16,2)`, per-unit prices `Decimal(18,6)`. The register sends `packPrice` and the server totals the line from it. Rounding is half-up in one helper per side (`backend/src/utils/money.js`, `frontend/src/lib/money.ts`), which must stay identical. `utils/prisma.js` turns these columns into numbers on every read. The return that finishes a line refunds the remainder.
+**Consequences**: Add any new decimal sale column to `DECIMAL_FIELDS` in `utils/prisma.js`, and wrap `_sum` results in `Number()`. Credit checks have no 1-kobo tolerance any more. Amounts are kept to 2 decimals in every currency, including those that use 3.

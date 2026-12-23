@@ -107,6 +107,9 @@ export interface CreateTransactionInput {
     discountPercent?: number
     unitLabel?: string
     unitQuantity?: number
+    // Price of one whole pack; the server totals the line from this so that
+    // dividing it into a per-piece `unitPrice` never loses kobo.
+    packPrice?: number
   }>
 }
 

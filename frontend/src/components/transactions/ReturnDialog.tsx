@@ -7,6 +7,7 @@ import * as transactionService from "@/services/transaction.service"
 import type { RefundMethod, Transaction } from "@/services/transaction.service"
 import { ApiError } from "@/lib/api-client"
 import { formatMoney } from "@/lib/format"
+import { returnValue, roundMoney } from "@/lib/money"
 import { invalidateStockQueries } from "@/lib/stock-movements"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -59,11 +60,10 @@ export function ReturnDialog({
 
   const returnable = transaction.items
     .map((item) => {
-      const alreadyReturned = transaction.returns
-        .flatMap((r) => r.items)
-        .filter((ri) => ri.transactionItemId === item.id)
-        .reduce((sum, ri) => sum + ri.quantityReturned, 0)
-      return { item, remaining: item.quantitySold - alreadyReturned }
+      const earlierReturns = transaction.returns.flatMap((r) => r.items).filter((ri) => ri.transactionItemId === item.id)
+      const alreadyReturned = earlierReturns.reduce((sum, ri) => sum + ri.quantityReturned, 0)
+      const alreadyRefunded = earlierReturns.reduce((sum, ri) => sum + ri.refundAmount, 0)
+      return { item, alreadyReturned, alreadyRefunded, remaining: item.quantitySold - alreadyReturned }
     })
     .filter(({ remaining }) => remaining > 0.0001)
 
@@ -75,7 +75,7 @@ export function ReturnDialog({
     (sum, r) => sum + (r.refundMethod === "CASH" ? r.refundAmount : (r.cashRefundAmount ?? 0)),
     0
   )
-  const netPaid = Math.max(0, Math.round((amountPaid - cashRefunded) * 100) / 100)
+  const netPaid = Math.max(0, roundMoney(amountPaid - cashRefunded))
   const cashAllowed = !isCredit || netPaid > 0
   const defaultRefundMethod: RefundMethod = creditBalanceAllowed ? "CREDIT_BALANCE" : "CASH"
 
@@ -95,21 +95,20 @@ export function ReturnDialog({
   }, [open, transaction.id, defaultRefundMethod])
 
   const selectedItems = returnable
-    .map(({ item, remaining }) => {
-      const raw = quantities[item.id]
-      const quantityReturned = raw ? Number(raw) : 0
-      return { item, remaining, quantityReturned }
+    .map((row) => {
+      const raw = quantities[row.item.id]
+      return { ...row, quantityReturned: raw ? Number(raw) : 0 }
     })
     .filter(({ quantityReturned }) => quantityReturned > 0)
 
   const hasSelection = selectedItems.length > 0
-  const refundTotal =
-    Math.round(
-      selectedItems.reduce(
-        (sum, { item, quantityReturned }) => sum + quantityReturned * (item.subtotal / item.quantitySold),
-        0
-      ) * 100
-    ) / 100
+  const refundTotal = roundMoney(
+    selectedItems.reduce(
+      (sum, { item, ...amounts }) =>
+        sum + returnValue({ subtotal: item.subtotal, quantitySold: item.quantitySold, ...amounts }),
+      0
+    )
+  )
 
   const creditPart =
     refundMethod === "CREDIT_BALANCE"
@@ -117,11 +116,11 @@ export function ReturnDialog({
       : 0
   const cashPart =
     refundMethod === "CREDIT_BALANCE"
-      ? Math.max(0, Math.round((refundTotal - creditPart) * 100) / 100)
+      ? Math.max(0, roundMoney(refundTotal - creditPart))
       : refundTotal
 
   const noRefundMethodAvailable = isCredit && !creditBalanceAllowed && !cashAllowed
-  const cashExceedsNetPaid = hasSelection && isCredit && cashPart > netPaid + 0.01
+  const cashExceedsNetPaid = hasSelection && isCredit && cashPart > netPaid
   const blocked = noRefundMethodAvailable || cashExceedsNetPaid
 
   const mutation = useMutation({

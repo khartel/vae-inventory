@@ -1,6 +1,7 @@
 const prisma = require("../utils/prisma");
 const AppError = require("../utils/AppError");
 const { recordAudit } = require("../utils/auditLog");
+const { roundMoney } = require("../utils/money");
 const { computeCreditStats } = require("../utils/creditBalance");
 const { withTransactionCostVisibility } = require("../utils/transactionResponse");
 
@@ -16,13 +17,12 @@ const { withTransactionCostVisibility } = require("../utils/transactionResponse"
  */
 const withStats = (customer) => {
   const { transactions, ...rest } = customer;
-  const totalSpent = transactions.reduce((sum, t) => sum + t.totalAmount, 0);
-  const outstandingCredit =
-    Math.round(
-      transactions
-        .filter((t) => t.paymentMethod === "CREDIT" && !t.paidAt)
-        .reduce((sum, t) => sum + Math.max(0, computeCreditStats(t).balanceDue), 0) * 100
-    ) / 100;
+  const totalSpent = roundMoney(transactions.reduce((sum, t) => sum + t.totalAmount, 0));
+  const outstandingCredit = roundMoney(
+    transactions
+      .filter((t) => t.paymentMethod === "CREDIT" && !t.paidAt)
+      .reduce((sum, t) => sum + Math.max(0, computeCreditStats(t).balanceDue), 0)
+  );
 
   return {
     ...rest,
