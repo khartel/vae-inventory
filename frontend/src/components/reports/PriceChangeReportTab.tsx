@@ -76,8 +76,7 @@ export function PriceChangeReportTab() {
   const downloadAsPdf = () => {
     if (!query.data) return
     const report = query.data
-    // Plain amounts with the currency named once: the PDF font has no ₦ sign,
-    // and wide amounts do not fit the lines table.
+    // Plain amounts with the currency named once, so large ones fit the lines table.
     const amount = (value: number) => value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     downloadPdfReport(`price-changes-${report.startDate}-to-${report.endDate}.pdf`, {
       businessName: activeBusiness?.name ?? "",

@@ -667,6 +667,15 @@ Staff can change a price or give a discount at the register, and nothing recorde
 - **Report**: `GET /reports/price-changes` (owners and admins only) and a Reports → Price changes tab: totals below and above the set price, totals per employee, every changed line with a link to its receipt, CSV and PDF. Figures are sales as recorded, before returns.
 - **Left out on purpose**: sales made before this change (set price unknown), products with a set price of 0, and differences caused only by the register rounding pack prices to 4 decimals.
 - **Customers never see it**: the receipt is unchanged.
-- **Found in review**: products priced at 0 were listed as "above set price"; the PDF cut off large amounts and printed ₦ as "¦". All fixed for this report; the ₦ problem in other PDFs is in `todo.md`.
+- **Found in review**: products priced at 0 were listed as "above set price"; the PDF cut off large amounts and printed ₦ as "¦". All fixed for this report; the ₦ problem in the other PDFs is fixed in the next entry.
 - **Who wrote it**: Antigravity's allowance ran out before it produced any code, so Claude Code wrote both halves.
 - **Verification**: backend 17 suites / 124 tests; frontend 19 files / 79 tests; `tsc`, lint and build clean; schema and migrations match. Headless-browser walkthrough on a disposable database: staff sale below the set price, receipt, employee blocked from reports, owner's report, exports, dark mode and 375px. The development and demo databases were not migrated.
+
+---
+
+### PDF exports print ₦ and Nigerian names correctly (2026-12-23 — verified locally)
+
+- **Cause**: jsPDF's built-in Helvetica covers only Western European characters, so ₦ printed as "¦" with stretched spacing, and names such as "Ṣadé" were garbled.
+- **Fix**: `frontend/src/lib/pdf.ts` embeds subsets of Noto Sans regular and bold (`src/assets/fonts/`, SIL Open Font License included). All eight exports go through this file. The fonts are about 80 KB each before compression and load only with the pages that export PDFs. The stock "5 → 8" arrow, absent from the font, prints as "->".
+- **Still not covered**: currency signs for AFN, AMD, BDT, KGS, KHR and THB, and names in non-Latin scripts such as Arabic (basic Cyrillic works). None worked before either.
+- **Verification**: frontend 19 files / 80 tests, `tsc`, lint and build clean. All seven report PDFs and the Stock Movements PDF exported from the production build in a headless browser; text extracted with no garbled characters.

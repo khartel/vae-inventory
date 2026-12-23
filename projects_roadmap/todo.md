@@ -1,12 +1,13 @@
 # Current backlog
 
-Latest work (2026-12-23): Price-change report on branch `feat/price-change-log`, which is based on `fix/sales-safety-and-timezones`; not committed or deployed. **Adds migration `20261223180000_transaction_item_catalog_price`: run `npx prisma migrate deploy`, `npx prisma generate`, then restart the backend before using it.** Details in `completed.md`.
+Latest work (2026-12-23): PDF currency signs fixed on branch `fix/pdf-currency-symbols`, based on `feat/price-change-log`; not committed. Frontend only, no migration.
+
+Previous batch (2026-12-23): Price-change report on branch `feat/price-change-log` (`ea2487f`), which is based on `fix/sales-safety-and-timezones`; not pushed or deployed. **Adds migration `20261223180000_transaction_item_catalog_price`: run `npx prisma migrate deploy`, `npx prisma generate`, then restart the backend before using it.** Details in `completed.md`.
 
 Previous batch (2026-12-23): Sales-safety and business-timezone batch, implemented through Antigravity and reviewed line by line; verified locally (backend 118/118, frontend 75/75, browser walkthrough). Committed to `fix/sales-safety-and-timezones` (`c9bfb25`), not pushed or deployed. **Before running this version against any database, run `npx prisma migrate deploy` (adds `20261223120000_sales_safety_and_timezone`), then `npx prisma generate`, then restart the backend.** Details in `completed.md`; refund rule and timezone rule in `decisions.md` ADR-25/26.
 
 Open findings from the 2026-12-23 codebase review, in suggested order:
 
-- [ ] PDF reports print the naira sign as "¦": the built-in PDF font has no ₦. Confirmed on the price-change PDF, which now avoids it; the other PDF exports use the same `formatMoney` path. Fix once in `frontend/src/lib/pdf.ts`.
 - [ ] Add indexes for sales/sale-item lookups (`Transaction(businessId, createdAt)`, `TransactionItem(transactionId)`, and other unindexed foreign keys used by reports).
 - [ ] Revoke other sessions when a user changes their own password (reset already does).
 - [ ] Move sales money from `Float` to `Decimal` (purchasing already uses it); a pack of 12 at 1,000 currently stores 999.9996.
