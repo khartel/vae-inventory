@@ -713,4 +713,14 @@ PostgreSQL does not index foreign keys by itself, so opening one sale scanned ev
 - **App**: when a page's request returns 401, the app now rechecks `/auth/me`, clears cached data and goes to the login page. Before, an ended session left the old screens up with error messages.
 - **Tests**: the shared `helpers.js` now uses the cookie returned by the password change, since the old one is revoked.
 - **Verification**: backend 17 suites / 125 tests; frontend 19 files / 81 tests; `tsc`, lint and build clean. Two-browser walkthrough: the changing device stayed logged in after a reload, the other went to login without a reload, the old password was refused.
-- **Found, not changed**: emailed reset links can be reused for 30 minutes; see `todo.md`.
+- **Found**: emailed reset links could be reused for 30 minutes; fixed in the next entry.
+
+---
+
+### Password-reset links work once (2026-12-23 — verified locally)
+
+- **Problem**: an emailed reset link kept working for its full 30 minutes, even after it was used or the password was changed.
+- **Fix**: links carry the `tokenVersion` they were issued under. The reset is one conditional update that applies only while that version is current and then raises it, so one use, or any other password change, cancels every link already sent, and two simultaneous uses cannot both succeed.
+- **Side effect**: logging out also raises `tokenVersion`, so it cancels an unused link. Links sent before this version is deployed stop working; the user requests another.
+- **Page**: the refusal says the link has expired or been used, and the reset page now has a "Request a new link" link.
+- **Verification**: backend 18 suites / 129 tests, including simultaneous use; frontend 81 tests; `tsc`, lint and build clean; reset page walked through in a browser. Real email delivery was not tested; the email send was mocked.

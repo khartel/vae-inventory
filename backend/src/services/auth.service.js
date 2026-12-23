@@ -292,7 +292,10 @@ const requestPasswordReset = async (email) => {
 
   if (!user) return;
 
-  const resetToken = generateShortLivedToken({ id: user.id, purpose: "password-reset" }, "30m");
+  const resetToken = generateShortLivedToken(
+    { id: user.id, purpose: "password-reset", tokenVersion: user.tokenVersion },
+    "30m"
+  );
   const resetUrl = `${getPrimaryClientUrl()}/reset-password?token=${resetToken}`;
 
   sendEmail({
@@ -304,42 +307,45 @@ const requestPasswordReset = async (email) => {
   });
 };
 
+const invalidResetLink = () =>
+  new AppError("This reset link has expired or has already been used. Please request a new one.", 401);
+
 /**
- * Completes a password reset: verifies the token from the emailed link,
- * sets the new password, and invalidates every existing session (same
- * `invalidateSessions` used on logout) - a forgotten/possibly-leaked
- * password being reset is exactly the situation where signing out every
- * other device is the right call.
+ * Completes a password reset: verifies the token from the emailed link, sets
+ * the new password, and signs out every existing session - a forgotten or
+ * possibly-leaked password is exactly when that's the right call.
+ *
+ * Links are single-use. Each carries the `tokenVersion` it was issued under,
+ * and the update only applies while that is still current, then raises it. So
+ * using one link, or changing the password any other way, cancels every link
+ * already sent, and two simultaneous uses of a link can't both succeed.
+ * Logging out raises `tokenVersion` too, so it also cancels unused links.
  *
  * @param {string} token
  * @param {string} newPassword
- * @throws {AppError} 401 if the token is missing/invalid/expired/wrong-purpose.
+ * @throws {AppError} 401 if the token is missing/invalid/expired/used/wrong-purpose.
  */
 const resetPassword = async (token, newPassword) => {
   let payload;
   try {
     payload = verifyToken(token);
   } catch {
-    throw new AppError("This reset link is invalid or has expired. Please request a new one.", 401);
+    throw invalidResetLink();
   }
 
-  if (payload.purpose !== "password-reset") {
-    throw new AppError("This reset link is invalid or has expired. Please request a new one.", 401);
-  }
-
-  const user = await prisma.user.findUnique({ where: { id: payload.id } });
-  if (!user) {
-    throw new AppError("This reset link is invalid or has expired. Please request a new one.", 401);
+  // Prisma ignores an undefined filter, so a link without a version must be
+  // refused here rather than reach the update below.
+  if (payload.purpose !== "password-reset" || !Number.isInteger(payload.tokenVersion)) {
+    throw invalidResetLink();
   }
 
   const passwordHash = await bcrypt.hash(newPassword, 12);
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash, mustChangePassword: false },
+  const updated = await prisma.user.updateMany({
+    where: { id: payload.id, tokenVersion: payload.tokenVersion },
+    data: { passwordHash, mustChangePassword: false, tokenVersion: { increment: 1 } },
   });
-
-  await invalidateSessions(user.id);
+  if (!updated.count) throw invalidResetLink();
 };
 
 /**

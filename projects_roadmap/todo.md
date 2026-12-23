@@ -1,6 +1,8 @@
 # Current backlog
 
-Latest work (2026-12-23): Changing your own password now signs out other devices, on branch `fix/password-change-sessions`, based on `perf/database-indexes`; not committed or deployed. No migration.
+Latest work (2026-12-23): Single-use password-reset links on branch `fix/single-use-reset-links`, based on `fix/password-change-sessions`; not committed or deployed. No migration.
+
+Previous batch (2026-12-23): Changing your own password now signs out other devices, on branch `fix/password-change-sessions` (`1f363c4`), based on `perf/database-indexes`; not pushed or deployed. No migration.
 
 Previous batch (2026-12-23): Lookup indexes on branch `perf/database-indexes` (`f5a6740`), based on `fix/pdf-currency-symbols`; not pushed or deployed. **Adds migration `20261223200000_lookup_indexes`: run `npx prisma migrate deploy`.** Details in `completed.md`.
 
@@ -12,7 +14,7 @@ Previous batch (2026-12-23): Sales-safety and business-timezone batch, implement
 
 Open findings from the 2026-12-23 codebase review, in suggested order:
 
-- [ ] Make emailed password-reset links single-use. A link keeps working for its full 30 minutes, even after it has been used or the password has been changed. Tie the token to `tokenVersion`; the 5-minute pending-2FA token has the same gap.
+- [ ] Low priority: the 5-minute token between the password and 2FA steps of a login survives a password change. It still needs the authenticator code. Could carry `tokenVersion` like reset links do.
 - [ ] Move sales money from `Float` to `Decimal` (purchasing already uses it); a pack of 12 at 1,000 currently stores 999.9996.
 - [ ] Update dependencies flagged by `npm audit` (start with `axios`, `zod`, `proxy-addr`, React Router).
 - [ ] Confirm on the live demo that `req.ip` is the real client behind Vercel + Render (`trust proxy` is 1). If not, logged-out traffic and the login limit are shared by everyone.
