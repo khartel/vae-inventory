@@ -92,6 +92,8 @@ export interface CreateTransactionInput {
   // Idempotency key for the ticket; resending the same id with the same payload
   // returns the originally recorded sale instead of recording a second one.
   clientRequestId?: string
+  // A manager has seen the below-cost warning and wants to sell anyway.
+  confirmBelowCost?: boolean
   paymentMethod: PaymentMethod
   // Required for CREDIT (must reference an existing customer); ignored for
   // CASH/TRANSFER, which use free-text customerName instead.

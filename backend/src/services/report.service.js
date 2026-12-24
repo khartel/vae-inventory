@@ -1,6 +1,6 @@
 const prisma = require("../utils/prisma");
 const { getThresholdSettings, resolveLowStockThreshold } = require("../utils/lowStockThreshold");
-const { roundReportMoney } = require("../utils/money");
+const { costLoss, roundReportMoney } = require("../utils/money");
 const { stripTransactionInternalFields } = require("../utils/transactionResponse");
 const {
   getBusinessTimezone,
@@ -780,6 +780,7 @@ const roundTo = (value, decimals) => {
  * @param {string|Date} [endDate]
  * @returns {Promise<object>} `{ startDate, endDate, summary, byEmployee, changes }`,
  *   changes newest first, prices and quantity in the unit actually rung up.
+ *   `costLoss` is how far the whole line was below cost, 0 if it wasn't.
  */
 const getPriceChangeReport = async (businessId, startDate, endDate) => {
   const timeZone = await getBusinessTimezone(businessId);
@@ -796,6 +797,7 @@ const getPriceChangeReport = async (businessId, startDate, endDate) => {
       quantitySold: true,
       unitPrice: true,
       catalogPrice: true,
+      costPrice: true,
       subtotal: true,
       unitLabel: true,
       unitQuantity: true,
@@ -846,6 +848,7 @@ const getPriceChangeReport = async (businessId, startDate, endDate) => {
       setPrice: roundTo((item.catalogPrice * item.quantitySold) / quantity, 2),
       chargedPrice: roundTo(item.subtotal / quantity, 2),
       difference,
+      costLoss: costLoss(item),
     });
   });
 

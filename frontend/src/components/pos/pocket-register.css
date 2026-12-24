@@ -101,6 +101,8 @@
 .pocket-add-total strong { font-size:20px; color:var(--foreground); font-variant-numeric:tabular-nums; }
 .pocket-wide { width:100%; }
 .pocket-editor-actions { display:flex; justify-content:space-between; gap:10px; }
+.pocket-loss-list { display:flex; flex-direction:column; gap:8px; max-height:40vh; overflow:auto; font-size:14px; }
+.pocket-loss-list li { display:flex; justify-content:space-between; gap:12px; }.pocket-loss-list span { min-width:0; overflow-wrap:anywhere; }.pocket-loss-list strong { flex-shrink:0; color:var(--destructive); }
 .pocket-success-icon { margin-inline:auto; width:58px; height:58px; display:grid; place-items:center; border-radius:50%; background:var(--pocket-soft); color:var(--pocket-green); }
 .pocket-success-change { color:var(--pocket-green); font-size:14px; text-align:center; }
 .pocket-history-dialog { max-width:min(960px,calc(100% - 2rem)); }

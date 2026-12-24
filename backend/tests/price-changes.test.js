@@ -9,7 +9,7 @@ async function priceFixture(productData = {}) {
     data: { businessId, name: "Main", isPrimary: true },
   });
   const product = await prisma.product.create({
-    data: { businessId, name: "Rice", unit: "pcs", price: 100, costPrice: 60, ...productData },
+    data: { businessId, name: "Rice", unit: "pcs", price: 100, costPrice: 10, ...productData },
   });
   await prisma.warehouseStock.create({
     data: { warehouseId: warehouse.id, productId: product.id, quantity: 500 },

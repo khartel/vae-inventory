@@ -18,7 +18,9 @@ const costOptions = (req) => ({ includeCostPrice: canViewCostPrice(req.businessR
  * Make a sale
  */
 const create = asyncHandler(async (req, res) => {
-  const { clientRequestId, paymentMethod, items, notes, customerId, customerName, amountTendered } = req.body;
+  const {
+    clientRequestId, paymentMethod, items, notes, customerId, customerName, amountTendered, confirmBelowCost,
+  } = req.body;
   let replayed = false;
 
   const transaction = await createTransaction({
@@ -31,8 +33,10 @@ const create = asyncHandler(async (req, res) => {
     items,
     notes,
     amountTendered,
+    confirmBelowCost,
   }, {
     ...costOptions(req),
+    canSellBelowCost: canViewCostPrice(req.businessRole),
     onReplay: () => {
       replayed = true;
     },

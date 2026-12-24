@@ -40,6 +40,8 @@ const createTransactionSchema = {
       // methods rather than rejecting it here, and checks it's enough to
       // cover the total there too (where the actual total is computed).
       amountTendered: z.coerce.number().nonnegative("Amount received can't be negative").optional(),
+      // A manager's "sell anyway"; has no effect for employees.
+      confirmBelowCost: z.boolean().optional(),
       items: z
         .array(
           z.object({

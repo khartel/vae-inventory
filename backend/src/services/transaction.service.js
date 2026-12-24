@@ -2,7 +2,7 @@ const { createHash } = require("node:crypto");
 const prisma = require("../utils/prisma");
 const AppError = require("../utils/AppError");
 const { recordAudit } = require("../utils/auditLog");
-const { roundMoney, lineTotal, packUnitPrice, returnValue, roundReportMoney } = require("../utils/money");
+const { roundMoney, lineTotal, packUnitPrice, costLoss, returnValue, roundReportMoney } = require("../utils/money");
 const { computeCreditStats, withCreditStats } = require("../utils/creditBalance");
 const {
   withTransactionCostVisibility,
@@ -17,6 +17,39 @@ const {
 
 const IDEMPOTENT_SALE_CONFLICT_MESSAGE =
   "This sale was already recorded with different details. Check recent sales before trying again.";
+
+/**
+ * Stops a sale that charges less than cost. Managers may go ahead once they
+ * confirm the loss. Staff can't, unless they charge at least the set price: a
+ * manager chose that price, e.g. for a clearance. The staff error never says
+ * that cost is the reason, since they aren't allowed to see it.
+ */
+const checkBelowCost = (items, { canSellBelowCost = false, confirmBelowCost = false }) => {
+  const atLoss = items
+    .map((item) => ({ ...item, loss: costLoss(item) }))
+    .filter((item) => item.loss > 0);
+
+  if (canSellBelowCost) {
+    if (!atLoss.length || confirmBelowCost) return;
+    throw new AppError(
+      "This sale is below cost price. Confirm to sell anyway.",
+      422,
+      atLoss.map(({ productName, loss }) => ({ path: "belowCost", message: productName, loss }))
+    );
+  }
+
+  // Compared at 4 decimals, which is how the register sends unit prices.
+  const refused = atLoss.filter(
+    (item) => !(item.catalogPrice > 0) || Number(item.unitPrice.toFixed(4)) < Number(item.catalogPrice.toFixed(4))
+  );
+  if (refused.length) {
+    throw new AppError(
+      "This price is too low. Ask a manager.",
+      422,
+      refused.map(({ productName }) => ({ path: "priceTooLow", message: productName }))
+    );
+  }
+};
 
 const hashSaleRequest = ({
   performedById,
@@ -157,11 +190,14 @@ const lockTransaction = async (tx, transactionId, businessId) => {
  * @param {number} [params.amountTendered] - What the customer physically
  *   handed over; only meaningful (and only stored) for CASH sales. Ignored
  *   for TRANSFER/CREDIT. When given, `changeGiven` is derived from it.
- * @param {{includeCostPrice?: boolean}} [options] - Manager-only response option; costs are hidden by default.
+ * @param {boolean} [params.confirmBelowCost] - A manager has accepted selling below cost.
+ * @param {{includeCostPrice?: boolean, canSellBelowCost?: boolean}} [options] - Manager-only
+ *   options; by default costs are hidden and sales below cost are refused.
  * @returns {Promise<object>} The created transaction with computed
  *   `amountPaid`/`balanceDue` (see `withCreditStats`).
  * @throws {AppError} If there's no primary warehouse, a product isn't
- *   found, stock is insufficient, quantity/price aren't positive, or (CASH
+ *   found, stock is insufficient, quantity/price aren't positive, a price is
+ *   below cost (422, see `checkBelowCost`), or (CASH
  *   only) amountTendered is less than the total.
  */
 const createTransaction = async ({
@@ -174,6 +210,7 @@ const createTransaction = async ({
   items,
   notes,
   amountTendered,
+  confirmBelowCost,
 }, options = {}) => {
   const normalizedRequestId = clientRequestId ?? null;
   const requestHash = normalizedRequestId
@@ -269,6 +306,8 @@ const createTransaction = async ({
         };
       })
     );
+
+    checkBelowCost(itemsWithDetails, { canSellBelowCost: options.canSellBelowCost, confirmBelowCost });
 
     // Aggregate requested quantity per *product*, summing quantitySold across
     // every line item for that product first - a sale can list the same product
