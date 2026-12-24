@@ -1,18 +1,8 @@
 # Current backlog
 
-Latest work (2026-12-23): Exact sale money on branch `fix/exact-sale-amounts`, based on `fix/single-use-reset-links`; not committed or deployed. **Adds migration `20261223210000_exact_sale_money`, which converts existing amounts: back up first, then run `npx prisma migrate deploy`, `npx prisma generate` and restart the backend.** Details in `completed.md`, rule in `decisions.md` ADR-27.
+Latest work (2026-12-24): Below-cost price check on branch `feat/below-cost-guard`, merged to `main` the same day. No migration. Details in `completed.md`, rule in `decisions.md` ADR-28.
 
-Previous batch (2026-12-23): Single-use password-reset links on branch `fix/single-use-reset-links`, based on `fix/password-change-sessions` (`2a6e6e8`); all six branches pushed, not merged or deployed. No migration.
-
-Previous batch (2026-12-23): Changing your own password now signs out other devices, on branch `fix/password-change-sessions` (`1f363c4`), based on `perf/database-indexes`; not pushed or deployed. No migration.
-
-Previous batch (2026-12-23): Lookup indexes on branch `perf/database-indexes` (`f5a6740`), based on `fix/pdf-currency-symbols`; not pushed or deployed. **Adds migration `20261223200000_lookup_indexes`: run `npx prisma migrate deploy`.** Details in `completed.md`.
-
-Previous batch (2026-12-23): PDF currency signs fixed on branch `fix/pdf-currency-symbols` (`d76f054`), based on `feat/price-change-log`; not pushed. Frontend only, no migration.
-
-Previous batch (2026-12-23): Price-change report on branch `feat/price-change-log` (`ea2487f`), which is based on `fix/sales-safety-and-timezones`; not pushed or deployed. **Adds migration `20261223180000_transaction_item_catalog_price`: run `npx prisma migrate deploy`, `npx prisma generate`, then restart the backend before using it.** Details in `completed.md`.
-
-Previous batch (2026-12-23): Sales-safety and business-timezone batch, implemented through Antigravity and reviewed line by line; verified locally (backend 118/118, frontend 75/75, browser walkthrough). Committed to `fix/sales-safety-and-timezones` (`c9bfb25`), not pushed or deployed. **Before running this version against any database, run `npx prisma migrate deploy` (adds `20261223120000_sales_safety_and_timezone`), then `npx prisma generate`, then restart the backend.** Details in `completed.md`; refund rule and timezone rule in `decisions.md` ADR-25/26.
+Previous batches (2026-12-23): sales safety and timezones, price-change report, PDF currency signs, lookup indexes, password-change sessions, single-use reset links and exact sale money. Merged to `main` through pull request #1 on 2026-12-24 and live on the Vercel + Render + Neon demo, including their four migrations. The demo holds test data only.
 
 Open findings from the 2026-12-23 codebase review, in suggested order:
 

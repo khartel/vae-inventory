@@ -88,5 +88,12 @@
   "{{count}} item in basket. Total {{amount}}.": "{{count}} article dans le panier. Total {{amount}}.",
   "{{count}} product": "{{count}} produit",
   "If a web address or print time appears, turn off \"Headers and footers\" in your browser’s print settings.": "Si une adresse web ou l’heure d’impression apparaît, désactivez les en-têtes et pieds de page dans les paramètres d’impression du navigateur.",
-  "Could not confirm whether the sale was saved. It is safe to press \"{{button}}\" again: it will not be recorded twice.": "Impossible de confirmer si la vente a été enregistrée. Vous pouvez appuyer à nouveau sur « {{button}} » sans risque : elle ne sera pas enregistrée deux fois."
+  "Could not confirm whether the sale was saved. It is safe to press \"{{button}}\" again: it will not be recorded twice.": "Impossible de confirmer si la vente a été enregistrée. Vous pouvez appuyer à nouveau sur « {{button}} » sans risque : elle ne sera pas enregistrée deux fois.",
+  "Below cost price: you lose {{amount}} on this item.": "Sous le prix de revient : vous perdez {{amount}} sur cet article.",
+  "This price is too low: {{items}}. Ask a manager.": "Ce prix est trop bas : {{items}}. Demandez à un responsable.",
+  "Selling below cost price": "Vente sous le prix de revient",
+  "You will lose money on this sale. Check the price before you continue.": "Vous perdrez de l’argent sur cette vente. Vérifiez le prix avant de continuer.",
+  "Loss: {{amount}}": "Perte : {{amount}}",
+  "Fix the price": "Corriger le prix",
+  "Sell anyway": "Vendre quand même"
 }

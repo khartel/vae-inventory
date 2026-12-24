@@ -19,6 +19,10 @@ const lineTotal = (price, quantity) => roundMoney(new Decimal(price).mul(quantit
 const packUnitPrice = (packPrice, packQuantity, baseQuantity) =>
   new Decimal(packPrice).mul(packQuantity).div(baseQuantity).toDecimalPlaces(6).toNumber();
 
+/** How much less than cost a sale line was charged; 0 when it wasn't, or the cost is unknown. */
+const costLoss = ({ costPrice, quantitySold, subtotal }) =>
+  costPrice == null ? 0 : Math.max(0, roundMoney(new Decimal(costPrice).mul(quantitySold).sub(subtotal)));
+
 /**
  * What returning part of a sale line is worth: its share of the line, never
  * more than is left to refund. The return that finishes the line refunds
@@ -49,4 +53,4 @@ const roundReportMoney = (node) => {
   return node;
 };
 
-module.exports = { roundMoney, lineTotal, packUnitPrice, returnValue, roundReportMoney };
+module.exports = { roundMoney, lineTotal, packUnitPrice, costLoss, returnValue, roundReportMoney };

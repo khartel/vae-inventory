@@ -87,7 +87,7 @@ describe("Exact sale money", () => {
 
   test("totals built from many sales carry no float residue", async () => {
     const f = await fixture();
-    for (const unitPrice of [0.1, 0.2, 1.1]) expect((await f.sell({ quantitySold: 1, unitPrice }, { customerName: "Ada" })).status).toBe(201);
+    for (const unitPrice of [0.1, 0.2, 1.1]) expect((await f.sell({ quantitySold: 1, unitPrice }, { customerName: "Ada", confirmBelowCost: true })).status).toBe(201);
 
     const daily = (await f.call("get", "/reports/daily")).body.data;
     expect(daily.summary).toMatchObject({ totalAmount: 1.4, cashTotal: 1.4, totalCost: 150.3, totalProfit: -148.9 });

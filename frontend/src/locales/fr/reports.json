@@ -97,5 +97,6 @@
   "{{amount}} below": "{{amount}} en dessous",
   "{{amount}} above": "{{amount}} au-dessus",
   "No price changes": "Aucun changement de prix",
-  "Every sale in this period used the set price.": "Toutes les ventes de cette période ont utilisé le prix fixé."
+  "Every sale in this period used the set price.": "Toutes les ventes de cette période ont utilisé le prix fixé.",
+  "Below cost price: lost {{amount}}": "Sous le prix de revient : {{amount}} perdus"
 }

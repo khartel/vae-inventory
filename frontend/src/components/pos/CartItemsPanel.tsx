@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react"
 import { ArrowRight, Minus, Pencil, Plus, ShoppingBag, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { formatMoney } from "@/lib/format"
-import { lineTotal } from "@/lib/money"
+import { lineTotal, roundMoney } from "@/lib/money"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -18,6 +18,8 @@ export interface CartLine {
   quantity: number
   catalogPrice: number
   unitPrice: number
+  /** What this unit cost the shop. Only managers receive it. */
+  costPrice?: number
   discountPercent?: number
   availableStock: number
 }
@@ -43,6 +45,7 @@ function CartLineEditor({ line, currency, onSave, onRemove, onClose }: {
   const [price, setPrice] = useState(String(line.unitPrice))
   const [discount, setDiscount] = useState(String(line.discountPercent ?? 0))
   const valid = Number.isFinite(Number(quantity)) && Number(quantity) > 0 && Number.isFinite(Number(price)) && Number(price) > 0 && Number.isFinite(Number(discount)) && Number(discount) >= 0 && Number(discount) < 100
+  const loss = valid && line.costPrice != null ? roundMoney(lineTotal(line.costPrice, Number(quantity)) - lineTotal(Number(price), Number(quantity))) : 0
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (valid && onSave({ quantity: Number(quantity), unitPrice: Number(price), discountPercent: Number(discount) > 0 ? Number(discount) : undefined })) onClose()
@@ -65,6 +68,7 @@ function CartLineEditor({ line, currency, onSave, onRemove, onClose }: {
           }} /></label>
         </div>
         {!valid && <p className="pocket-error" role="alert">{t("Enter a positive quantity and price, with a discount below 100%.")}</p>}
+        {loss > 0 && <p className="pocket-error" role="alert">{t("Below cost price: you lose {{amount}} on this item.", { amount: formatMoney(loss, currency) })}</p>}
         <div className="pocket-add-total"><span>{t("Line total")}</span><strong>{formatMoney(valid ? lineTotal(Number(price), Number(quantity)) : 0, currency)}</strong></div>
         <div className="pocket-editor-actions"><Button type="button" variant="outline" className="pocket-button" onClick={onRemove}><Trash2 className="size-4" />{t("Remove product")}</Button><Button type="submit" className="pocket-button pocket-primary" disabled={!valid}>{t("Save changes")}</Button></div>
       </form>

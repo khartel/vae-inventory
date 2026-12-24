@@ -169,6 +169,8 @@ export interface PriceChange {
   setPrice: number
   chargedPrice: number
   difference: number
+  // How far the whole line was below cost price; 0 if it wasn't or cost is unknown.
+  costLoss: number
 }
 
 // Price-change report over a date range, newest sale first. Sales recorded

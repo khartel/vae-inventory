@@ -735,3 +735,12 @@ PostgreSQL does not index foreign keys by itself, so opening one sale scanned ev
 - **Verification**: backend 19 suites / 136 tests; frontend 20 files / 84 tests; `tsc`, lint and build clean; schema and migrations match. Register and server rounding agreed on 300,000 random sales. Browser: 20 dozen charged, saved and printed as exactly 20,000.00.
 - **Found while checking**: basket prices could carry float residue (1984.1999999999998) and round differently from the server; now cleaned when an item is added.
 - **Cost**: turning decimals into numbers makes money-heavy reads slower. With 80,000 sales the monthly report went from 113 to 222 ms and the customer list from 91 to 183 ms.
+
+---
+
+### Warning when selling below cost price (2026-12-24 — verified locally)
+
+- **Rule**: see ADR-28.
+- **Register**: managers see the loss while editing a price, then "Fix the price" or "Sell anyway" when charging. Employees see "This price is too low" with the product name. The basket is kept in both cases. English and French.
+- **Report**: Price changes marks each line sold below cost with the amount lost, also in CSV and PDF. A sale at a set price that is itself below cost is not a price change, so it is not listed there.
+- **Verification**: backend 20 suites / 142 tests; frontend 20 files / 86 tests; `tsc`, lint and build clean. Browser walkthrough on the test database as an employee (375px) and an owner. French screens were not opened in a browser.

@@ -17,7 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Info, Tag, TrendingDown, TrendingUp, Users } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
-const EXPORT_HEAD = ["Date", "Product", "Quantity", "Employee", "Customer", "Set price", "Charged price", "Difference", "Receipt"]
+const EXPORT_HEAD = ["Date", "Product", "Quantity", "Employee", "Customer", "Set price", "Charged price", "Difference", "Below cost by", "Receipt"]
 
 /**
  * Reports tab listing sale lines charged above or below the product's set price
@@ -68,6 +68,7 @@ export function PriceChangeReportTab() {
         change.setPrice,
         change.chargedPrice,
         change.difference,
+        change.costLoss || "",
         change.transactionId.slice(0, 8).toUpperCase(),
       ]),
     ])
@@ -100,7 +101,7 @@ export function PriceChangeReportTab() {
           head: ["Date", "Item", "Employee", "Set price", "Charged", "Difference", "Receipt"],
           body: report.changes.map((change) => [
             formatDateTime(change.createdAt),
-            `${change.product.name} x ${change.quantity} ${change.unit}`,
+            `${change.product.name} x ${change.quantity} ${change.unit}${change.costLoss > 0 ? ` (below cost by ${amount(change.costLoss)})` : ""}`,
             change.employee.fullName,
             amount(change.setPrice),
             amount(change.chargedPrice),
@@ -187,6 +188,7 @@ export function PriceChangeReportTab() {
                   <span>
                     <span className="block font-medium">{change.product.name} × {change.quantity} {change.unit}</span>
                     <span className="block">{t("Set price {{setPrice}}, charged {{chargedPrice}} per {{unit}}", { setPrice: formatMoney(change.setPrice, currency), chargedPrice: formatMoney(change.chargedPrice, currency), unit: change.unit })}</span>
+                    {change.costLoss > 0 && <span className="block font-medium text-destructive">{t("Below cost price: lost {{amount}}", { amount: formatMoney(change.costLoss, currency) })}</span>}
                     <span className="block text-muted-foreground">{change.employee.fullName} · {formatDateTime(change.createdAt)}</span>
                   </span>
                   <span className="font-medium">

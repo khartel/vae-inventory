@@ -163,3 +163,9 @@ Chronological. Each entry: context → decision → consequences. Treat these as
 **Context**: Amounts were `Float`, and a pack price was divided per piece then multiplied back, so a 1,000 dozen was stored as 999.9996.
 **Decision**: Amounts are `Decimal(16,2)`, per-unit prices `Decimal(18,6)`. The register sends `packPrice` and the server totals the line from it. Rounding is half-up in one helper per side (`backend/src/utils/money.js`, `frontend/src/lib/money.ts`), which must stay identical. `utils/prisma.js` turns these columns into numbers on every read. The return that finishes a line refunds the remainder.
 **Consequences**: Add any new decimal sale column to `DECIMAL_FIELDS` in `utils/prisma.js`, and wrap `_sum` results in `Number()`. Credit checks have no 1-kobo tolerance any more. Amounts are kept to 2 decimals in every currency, including those that use 3.
+
+## ADR-28: Employees can't sell below cost; managers are warned and may (2026-12-24)
+
+**Context**: A mistyped price (500 for something that cost 5,000) was recorded without any warning.
+**Decision**: Chosen by Victor. The server compares each sale line with cost. Owners and admins get a 422 listing the loss per product and may resend with `confirmBelowCost`. Employees are refused with "Ask a manager" and are never told that cost is the reason. Employees may still charge the product's set price when that is below cost, because a manager set it (e.g. a clearance).
+**Consequences**: The check lives in `checkBelowCost` (`transaction.service.js`); the register's own warning is only a hint. Products with no cost price are not checked. An employee could still estimate a cost by trying prices.

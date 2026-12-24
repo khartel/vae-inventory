@@ -48,6 +48,7 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
   const [submitAttempted, setSubmitAttempted] = useState(false)
   const [completedSale, setCompletedSale] = useState<{ id: string; total: number; changeGiven: number | null } | null>(null)
   const [printTransactionId, setPrintTransactionId] = useState<string | null>(null)
+  const [belowCostItems, setBelowCostItems] = useState<Array<{ message: string; loss?: number }>>([])
   const submitLock = useRef(false)
   // Idempotency key for the current ticket: created on the first submit, kept across failed
   // attempts and cart edits (so a retry can never double-record), cleared on success/reset.
@@ -88,7 +89,7 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
       if (existing) return previous.map((line) => line === existing ? { ...line, quantity: line.quantity + quantity, availableStock } : line)
       // 6 decimals, as stored: drops float residue such as 1984.1999999999998.
       const price = Number((product.price * unit.factor).toFixed(6))
-      return [...previous, { productId: product.id, name: product.name, unit: unit.label, unitFactor: unit.factor, quantity, catalogPrice: price, unitPrice: price, availableStock }]
+      return [...previous, { productId: product.id, name: product.name, unit: unit.label, unitFactor: unit.factor, quantity, catalogPrice: price, unitPrice: price, ...(product.costPrice != null && { costPrice: product.costPrice * unit.factor }), availableStock }]
     })
     return true
   }
@@ -109,8 +110,9 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
   const tenderedNum = amountTendered.trim() === "" ? null : Number(amountTendered)
   const invalidCash = paymentMethod === "CASH" && tenderedNum != null && (!Number.isFinite(tenderedNum) || tenderedNum < total)
   const saleMutation = useMutation({
-    mutationFn: () => transactionService.createTransaction(businessId, {
+    mutationFn: (confirmBelowCost: boolean) => transactionService.createTransaction(businessId, {
       clientRequestId: (requestId.current ??= generateRequestId()),
+      ...(confirmBelowCost && { confirmBelowCost }),
       paymentMethod,
       ...(paymentMethod === "CREDIT" ? { customerId: selectedCreditCustomer!.id } : { customerName: customerName || undefined }),
       notes: paymentMethod === "TRANSFER" ? transferNote || undefined : undefined,
@@ -137,7 +139,14 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
       resetTicket()
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.statusCode === 409) {
+      const refusedFor = (path: string) => error instanceof ApiError && error.statusCode === 422 ? (error.errors ?? []).filter((item) => item.path === path) : []
+      const belowCost = refusedFor("belowCost")
+      const tooLow = refusedFor("priceTooLow")
+      if (belowCost.length) {
+        setBelowCostItems(belowCost)
+      } else if (tooLow.length) {
+        toast.error(t("This price is too low: {{items}}. Ask a manager.", { items: tooLow.map((item) => item.message).join(", ") }))
+      } else if (error instanceof ApiError && error.statusCode === 409) {
         // This ticket's id was already used for a different sale: show what is recorded, keep the
         // cart, and rotate the id so a later deliberate submit is a new sale.
         toast.error(error.message)
@@ -157,7 +166,7 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
     },
     onSettled: () => { submitLock.current = false },
   })
-  const handleComplete = () => {
+  const handleComplete = (confirmBelowCost = false) => {
     if (submitLock.current || !cart.length) return
     if (customerMissing || invalidCash) { setSubmitAttempted(true); return }
     if (cart.some((line) => !Number.isFinite(line.unitPrice) || line.unitPrice <= 0)) {
@@ -165,7 +174,7 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
       return
     }
     submitLock.current = true
-    saleMutation.mutate()
+    saleMutation.mutate(confirmBelowCost)
   }
 
   return <section className="pocket-register" aria-label={t("Pocket Register")}>
@@ -182,12 +191,20 @@ function RegisterTab({ businessId, currency }: { businessId: string; currency: s
         {productsQuery.isLoading ? <Skeleton className="h-full min-h-40 rounded-2xl" /> : productsQuery.isError ? <ErrorState onRetry={() => productsQuery.refetch()} /> : products.length === 0 ? <EmptyState icon={<Store className="size-6" />} title="No products yet" description="Add products from the Products page to start selling." /> : <ProductSearch products={products} cart={cart} currency={currency} onAdd={addToCart} />}
       </div>
       <div className="pocket-checkout-pane">
-        {step === "payment" ? <SaleSummaryPanel businessId={businessId} cart={cart} currency={currency} paymentMethod={paymentMethod} onPaymentMethodChange={handlePaymentMethodChange} customerName={customerName} onCustomerNameChange={setCustomerName} creditCustomer={selectedCreditCustomer} onCreditCustomerChange={setSelectedCreditCustomer} customerFieldError={submitAttempted && customerMissing ? t("Select an existing customer for credit sales") : undefined} transferNote={transferNote} onTransferNoteChange={setTransferNote} amountTendered={amountTendered} onAmountTenderedChange={setAmountTendered} amountTenderedError={submitAttempted && invalidCash ? t("Amount received can't be less than the total") : undefined} onComplete={handleComplete} onBack={() => setStep("basket")} isSubmitting={saleMutation.isPending} /> : <CartItemsPanel cart={cart} currency={currency} onUpdate={updateLine} onRemove={removeLine} onQuantityChange={(line, quantity) => { if (quantity <= 0) { removeLine(line); return true }; return updateLine(line, { quantity, unitPrice: line.unitPrice, discountPercent: line.discountPercent }) }} onContinue={() => setStep("payment")} />}
+        {step === "payment" ? <SaleSummaryPanel businessId={businessId} cart={cart} currency={currency} paymentMethod={paymentMethod} onPaymentMethodChange={handlePaymentMethodChange} customerName={customerName} onCustomerNameChange={setCustomerName} creditCustomer={selectedCreditCustomer} onCreditCustomerChange={setSelectedCreditCustomer} customerFieldError={submitAttempted && customerMissing ? t("Select an existing customer for credit sales") : undefined} transferNote={transferNote} onTransferNoteChange={setTransferNote} amountTendered={amountTendered} onAmountTenderedChange={setAmountTendered} amountTenderedError={submitAttempted && invalidCash ? t("Amount received can't be less than the total") : undefined} onComplete={() => handleComplete()} onBack={() => setStep("basket")} isSubmitting={saleMutation.isPending} /> : <CartItemsPanel cart={cart} currency={currency} onUpdate={updateLine} onRemove={removeLine} onQuantityChange={(line, quantity) => { if (quantity <= 0) { removeLine(line); return true }; return updateLine(line, { quantity, unitPrice: line.unitPrice, discountPercent: line.discountPercent }) }} onContinue={() => setStep("payment")} />}
       </div>
       <Button type="button" className="pocket-mobile-dock pocket-primary" disabled={!cart.length} onClick={() => setStep("basket")}><ShoppingBag className="size-5" /><span>{t(cart.length === 1 ? "{{count}} item · Review sale" : "{{count}} items · Review sale", { count: cart.length })}</span><strong>{formatMoney(total, currency)}</strong><ArrowRight className="size-4" /></Button>
     </fieldset>
     <span className="sr-only" role="status">{t(cart.length === 1 ? "{{count}} item in basket. Total {{amount}}." : "{{count}} items in basket. Total {{amount}}.", { count: cart.length, amount: formatMoney(total, currency) })}</span>
     <Dialog open={historyOpen} onOpenChange={setHistoryOpen}><DialogContent className="pocket-dialog pocket-history-dialog"><DialogHeader><DialogTitle>{t("Recent sales")}</DialogTitle><DialogDescription>{t("View past sales and print a receipt.")}</DialogDescription></DialogHeader><div className="pocket-history-content"><HistoryTab businessId={businessId} currency={currency} /></div></DialogContent></Dialog>
+    <Dialog open={belowCostItems.length > 0} onOpenChange={(open) => !open && setBelowCostItems([])}>
+      <DialogContent className="pocket-dialog">
+        <DialogHeader><DialogTitle>{t("Selling below cost price")}</DialogTitle><DialogDescription>{t("You will lose money on this sale. Check the price before you continue.")}</DialogDescription></DialogHeader>
+        <ul className="pocket-loss-list">{belowCostItems.map((item, index) => <li key={index}><span>{item.message}</span><strong>{t("Loss: {{amount}}", { amount: formatMoney(item.loss ?? 0, currency) })}</strong></li>)}</ul>
+        <Button className="pocket-button pocket-primary pocket-wide" onClick={() => { setBelowCostItems([]); setStep("basket") }}>{t("Fix the price")}</Button>
+        <Button variant="outline" className="pocket-button pocket-wide" onClick={() => { setBelowCostItems([]); handleComplete(true) }}>{t("Sell anyway")}</Button>
+      </DialogContent>
+    </Dialog>
     <Dialog open={!!completedSale} onOpenChange={(open) => !open && setCompletedSale(null)}>
       <DialogContent showCloseButton={false} className="pocket-dialog pocket-success-dialog">
         <div className="pocket-success-icon"><CheckCircle2 className="size-7" /></div>

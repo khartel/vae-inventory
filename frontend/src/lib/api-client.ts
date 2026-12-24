@@ -11,10 +11,12 @@ export interface ApiSuccess<T> {
 
 // Shape of a failed backend response envelope. `errors` is populated for
 // validation failures (one entry per invalid field) and null otherwise.
+// A sale refused for its price (422) names each product in `message`, with
+// `path` "belowCost" (managers, who also get `loss`) or "priceTooLow" (staff).
 export interface ApiFailure {
   success: false
   message: string
-  errors: Array<{ path: string; message: string }> | null
+  errors: Array<{ path: string; message: string; loss?: number }> | null
 }
 
 /**

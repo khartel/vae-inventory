@@ -26,8 +26,8 @@ const report: reports.PriceChangeReport = {
   summary: totals,
   byEmployee: [{ employee, ...totals }],
   changes: [
-    { ...change, id: "line-1", quantity: 2, unit: "dozen", setPrice: 1000, chargedPrice: 900, difference: -200 },
-    { ...change, id: "line-2", transactionId: "sale-above-123", quantity: 1, unit: "bag", setPrice: 100, chargedPrice: 150, difference: 50 },
+    { ...change, id: "line-1", quantity: 2, unit: "dozen", setPrice: 1000, chargedPrice: 900, difference: -200, costLoss: 40 },
+    { ...change, id: "line-2", transactionId: "sale-above-123", quantity: 1, unit: "bag", setPrice: 100, chargedPrice: 150, difference: 50, costLoss: 0 },
   ],
 }
 
@@ -52,6 +52,8 @@ test("shows totals and lines in words, and opens the right receipt", async () =>
   expect(row).toHaveTextContent(`Set price ${formatMoney(1000, "GHS")}, charged ${formatMoney(900, "GHS")} per dozen`)
   expect(row).toHaveTextContent(`${formatMoney(200, "GHS")} below`)
   expect(row).toHaveTextContent("Ama Mensah")
+  expect(row).toHaveTextContent(`Below cost price: lost ${formatMoney(40, "GHS")}`)
+  expect(screen.getByRole("button", { name: /Rice × 1 bag/ })).not.toHaveTextContent("Below cost")
   expect(screen.getByRole("button", { name: /Rice × 1 bag/ })).toHaveTextContent(`${formatMoney(50, "GHS")} above`)
   await user.click(row)
   expect(screen.getByRole("dialog", { name: "Receipt" })).toHaveTextContent("sale-below-123")
@@ -65,7 +67,7 @@ test("exports every line to CSV and PDF", async () => {
   await user.click(screen.getByRole("menuitem", { name: "CSV" }))
   expect(downloadCsv).toHaveBeenCalledWith("price-changes-2026-12-01-to-2026-12-23.csv", expect.arrayContaining([
     ["Currency", "GHS"],
-    expect.arrayContaining(["Rice", "2 dozen", "Ama Mensah", 1000, 900, -200, "SALE-BEL"]),
+    expect.arrayContaining(["Rice", "2 dozen", "Ama Mensah", 1000, 900, -200, 40, "SALE-BEL"]),
   ]))
   await user.click(screen.getByRole("button", { name: "Download" }))
   await user.click(screen.getByRole("menuitem", { name: "PDF" }))
