@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next"
 import { ArrowLeft, ArrowRight, Banknote, HandCoins, Landmark, Loader2, ShoppingBag } from "lucide-react"
 import { formatMoney } from "@/lib/format"
+import { cartTotal, roundMoney } from "@/lib/money"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { CustomerNameField } from "./CustomerNameField"
@@ -35,9 +36,9 @@ export function SaleSummaryPanel({ businessId, cart, currency, paymentMethod, on
   transferNote, onTransferNoteChange, amountTendered, onAmountTenderedChange, amountTenderedError,
   onComplete, onBack, isSubmitting }: SaleSummaryPanelProps) {
   const { t } = useTranslation()
-  const total = Math.round(cart.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0) * 100) / 100
+  const total = cartTotal(cart)
   const tendered = amountTendered.trim() === "" ? null : Number(amountTendered)
-  const change = tendered != null && Number.isFinite(tendered) && tendered >= total ? tendered - total : null
+  const change = tendered != null && Number.isFinite(tendered) && tendered >= total ? roundMoney(tendered - total) : null
   const methods = [{ value: "CASH", label: t("Cash"), Icon: Banknote }, { value: "TRANSFER", label: t("Transfer"), Icon: Landmark }, { value: "CREDIT", label: t("Credit"), Icon: HandCoins }] as const
   return <section className="pocket-payment" aria-label={t("Take payment")}>
     <div className="pocket-payment-scroll">

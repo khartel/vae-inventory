@@ -18,23 +18,30 @@ const costOptions = (req) => ({ includeCostPrice: canViewCostPrice(req.businessR
  * Make a sale
  */
 const create = asyncHandler(async (req, res) => {
-  const { paymentMethod, items, notes, customerId, customerName, amountTendered } = req.body;
+  const { clientRequestId, paymentMethod, items, notes, customerId, customerName, amountTendered } = req.body;
+  let replayed = false;
 
   const transaction = await createTransaction({
     businessId: req.params.businessId,
     performedById: req.user.id,
+    clientRequestId,
     paymentMethod,
     customerId,
     customerName,
     items,
     notes,
     amountTendered,
-  }, costOptions(req));
+  }, {
+    ...costOptions(req),
+    onReplay: () => {
+      replayed = true;
+    },
+  });
 
   return sendSuccess(res, {
     message: "Sale recorded successfully",
     data: transaction,
-    statusCode: 201,
+    statusCode: replayed ? 200 : 201,
   });
 });
 

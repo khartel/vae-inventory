@@ -23,6 +23,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { CountryPicker } from "@/components/ui/country-picker"
+import { TimezoneSelect } from "@/components/businesses/TimezoneSelect"
+import { browserTimeZone } from "@/lib/business-date"
 
 // Validation for the new-business form. Email is optional (empty string allowed).
 const schema = z.object({
@@ -31,6 +33,7 @@ const schema = z.object({
   email: z.string().email("Invalid email address").optional().or(z.literal("")),
   country: z.string().min(1, "Country is required"),
   location: z.string().trim().min(1, "Location is required"),
+  timezone: z.string().min(1, "Time zone is required"),
 })
 
 type FormValues = z.infer<typeof schema>
@@ -78,7 +81,7 @@ export function CreateBusinessDialog({
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { name: "", phone: "", email: "", country: "", location: "" },
+    defaultValues: { name: "", phone: "", email: "", country: "", location: "", timezone: browserTimeZone() },
   })
 
   const createMutation = useMutation({
@@ -180,6 +183,12 @@ export function CreateBusinessDialog({
             <Input id="biz-location" placeholder={t("City, area")} {...register("location")} />
             {errors.location?.message && <p className="text-xs text-destructive">{t(errors.location.message)}</p>}
           </div>
+
+          <TimezoneSelect
+            id="biz-timezone"
+            value={watch("timezone")}
+            onChange={(value) => setValue("timezone", value, { shouldValidate: true })}
+          />
 
           <DialogFooter>
             <Button type="submit" disabled={isSubmitting}>

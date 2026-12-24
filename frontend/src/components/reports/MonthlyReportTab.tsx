@@ -8,6 +8,7 @@ import type { MonthlyReport } from "@/services/report.service"
 import { useAuth } from "@/context/AuthContext"
 import { useActiveBusiness } from "@/hooks/useActiveBusiness"
 import { formatMoney } from "@/lib/format"
+import { currentMonthIso } from "@/lib/business-date"
 import { downloadCsv } from "@/lib/csv"
 import { downloadPdfReport } from "@/lib/pdf"
 import { EmptyState } from "@/components/EmptyState"
@@ -16,11 +17,6 @@ import { DownloadMenu } from "@/components/reports/DownloadMenu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CalendarDays } from "lucide-react"
 import { useTranslation } from "react-i18next"
-
-// Current month as YYYY-MM, the default value for the month picker.
-function currentMonthIso() {
-  return new Date().toISOString().slice(0, 7)
-}
 
 // Builds CSV rows for the "Items sold" export: per-product quantity/revenue plus a total row.
 function itemsSoldCsvRows(report: MonthlyReport, currency: string) {
@@ -72,7 +68,8 @@ export function MonthlyReportTab() {
   const { activeBusinessId } = useAuth()
   const activeBusiness = useActiveBusiness()
   const currency = activeBusiness?.currency ?? "USD"
-  const [month, setMonth] = useState(currentMonthIso)
+  const timeZone = activeBusiness?.timezone
+  const [month, setMonth] = useState(() => currentMonthIso(timeZone))
   // The <input type="month"> value ("YYYY-MM") is split into numeric year/month for the query.
   const [year, monthNum] = month.split("-").map(Number)
 
@@ -157,7 +154,7 @@ export function MonthlyReportTab() {
         { label: "Items sold", items: [{ label: "CSV", onClick: downloadItemsCsv }, { label: "PDF", onClick: downloadItemsPdf }] },
         { label: "Full report", items: [{ label: "CSV", onClick: downloadFullCsv }, { label: "PDF", onClick: downloadFullPdf }] },
       ]} />
-    }><ReportDateField label="Report month" month value={month} onChange={setMonth} /><Button variant="ghost" size="sm" onClick={() => setMonth(currentMonthIso())}>{t("This month")}</Button></ReportToolbar>
+    }><ReportDateField label="Report month" month value={month} onChange={setMonth} /><Button variant="ghost" size="sm" onClick={() => setMonth(currentMonthIso(timeZone))}>{t("This month")}</Button></ReportToolbar>
   )
   if (!month) return <div className="report-view">{dateControls}<p className="report-date-error">{t("Select a date to view this report.")}</p></div>
   if (query.isLoading) return <div className="report-view">{dateControls}<Skeleton className="h-64 rounded-xl" /></div>

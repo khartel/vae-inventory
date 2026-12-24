@@ -643,3 +643,95 @@ Follow-up cross-review and hardening pass in the same Codex session (`01a2080a-8
   - Frontend: `npm run build` (`tsc -b && vite build`) clean; `oxlint` 0 errors (14 warnings); Vitest **15/15 files passed, 61/61 tests passed** (19.7s).
   - Codex Turn 5 read-only cross-review sign-off: no remaining blockers found.
 - **Remaining pre-closure / deployment items**: no new schema migration added in this hardening batch (existing `20261123100000_add_stock_movement_batches` migration + `prisma generate` + backend restart remain deployment prerequisites); no commits or pushes performed; light/dark/mobile browser walkthrough of the updated Stock Movements UI and first GitHub Actions CI run after push remain to be completed.
+
+### Sales safety, refund limits, business timezones and rate limits (2026-12-23 — verified locally)
+
+Five fixes from a full codebase review. Code written by models inside Antigravity (Claude Sonnet 5.5 and Gemini Hydrogen for the frontend, Gemini Carbon for the backend), then reviewed, tested and browser-checked by Claude Code.
+
+- **Report dates**: Employee and Product reports defaulted to the last day of the previous month in UTC+1 because of `toISOString()`. All calendar defaults now come from `frontend/src/lib/business-date.ts` in the active business's zone.
+- **Business timezone**: new nullable `Business.timezone`, resolved at read time by `backend/src/utils/businessTime.js` (stored value, else the country's only zone, else UTC). Reports, dashboard summary, sales filters and stock-movement filters no longer use the server's clock zone. Editable in the create/edit business dialogs. Added `@date-fns/tz`; removed the unused `parseDate.js`.
+- **No duplicate sales on retry**: the register sends a `clientRequestId` per ticket. The same request replays the original sale (200) with no second stock deduction, including when two copies race or stock covers only one. Changed details return 409 and the register opens Recent sales.
+- **Refund limits on credit sales**: see ADR-25. Adds `Return.cashRefundAmount`. Undoing a payment is refused if it would leave less paid in than was refunded in cash.
+- **Rate limits**: 1,000 requests per 15 minutes per logged-in user, 300 per IP otherwise (previously 100 per IP for everyone). 429s are JSON. Login and forgot-password limits are unchanged. A 429, 5xx or network error on `/auth/me` now shows a retry screen; only a 401 sends the user to login.
+- **Migration**: `20261223120000_sales_safety_and_timezone`, additive only. Applied to the local test database, **not** the development or demo databases.
+- **Verification**: backend Jest 16 suites / 118 tests; date tests also pass with the server in `America/New_York`. Frontend 18 files / 75 tests, `tsc`, lint and production build clean. Headless-browser walkthrough against a disposable database: dropped response then retry recorded one sale with correct stock; return split, cash cap, report ranges, timezone edit and 429 recovery all confirmed, with dark-mode and mobile screenshots.
+- **Known limits**: retry protection lasts as long as the register page stays open; reloading and re-entering a sale creates a new one. Returns already recorded under the old rule are unchanged.
+
+---
+
+### Price-change report for managers (2026-12-23 — verified locally)
+
+Staff can change a price or give a discount at the register, and nothing recorded what the price should have been. Managers can now see it; staff can still change prices.
+
+- **Snapshot**: `TransactionItem.catalogPrice` stores the product's set price at the moment of sale, always read from the database and never from the client. Later price edits do not alter past sales. Migration `20261223180000_transaction_item_catalog_price`, additive only.
+- **Report**: `GET /reports/price-changes` (owners and admins only) and a Reports → Price changes tab: totals below and above the set price, totals per employee, every changed line with a link to its receipt, CSV and PDF. Figures are sales as recorded, before returns.
+- **Left out on purpose**: sales made before this change (set price unknown), products with a set price of 0, and differences caused only by the register rounding pack prices to 4 decimals.
+- **Customers never see it**: the receipt is unchanged.
+- **Found in review**: products priced at 0 were listed as "above set price"; the PDF cut off large amounts and printed ₦ as "¦". All fixed for this report; the ₦ problem in the other PDFs is fixed in the next entry.
+- **Who wrote it**: Antigravity's allowance ran out before it produced any code, so Claude Code wrote both halves.
+- **Verification**: backend 17 suites / 124 tests; frontend 19 files / 79 tests; `tsc`, lint and build clean; schema and migrations match. Headless-browser walkthrough on a disposable database: staff sale below the set price, receipt, employee blocked from reports, owner's report, exports, dark mode and 375px. The development and demo databases were not migrated.
+
+---
+
+### PDF exports print ₦ and Nigerian names correctly (2026-12-23 — verified locally)
+
+- **Cause**: jsPDF's built-in Helvetica covers only Western European characters, so ₦ printed as "¦" with stretched spacing, and names such as "Ṣadé" were garbled.
+- **Fix**: `frontend/src/lib/pdf.ts` embeds subsets of Noto Sans regular and bold (`src/assets/fonts/`, SIL Open Font License included). All eight exports go through this file. The fonts are about 80 KB each before compression and load only with the pages that export PDFs. The stock "5 → 8" arrow, absent from the font, prints as "->".
+- **Still not covered**: currency signs for AFN, AMD, BDT, KGS, KHR and THB, and names in non-Latin scripts such as Arabic (basic Cyrillic works). None worked before either.
+- **Verification**: frontend 19 files / 80 tests, `tsc`, lint and build clean. All seven report PDFs and the Stock Movements PDF exported from the production build in a headless browser; text extracted with no garbled characters.
+
+---
+
+### Database lookup indexes (2026-12-23 — verified locally)
+
+PostgreSQL does not index foreign keys by itself, so opening one sale scanned every sale line in the database.
+
+- **Added** (migration `20261223200000_lookup_indexes`, indexes only, no data changes): `Transaction(businessId, createdAt)`, `Transaction(customerId)`, `TransactionItem(transactionId)`, `TransactionItem(productId)`, `CreditPayment(transactionId)`, `Return(transactionId)`, `ReturnItem(returnId)`, `StockMovement(businessId, createdAt)`, `WarehouseStock(productId)`, `PurchaseReceiptItem(receiptId)`.
+- **Chosen from the queries the app runs**, not every foreign key; each extra index costs a little on every write.
+- **Measured** on a disposable database (2 businesses, 80,000 sales, 240,000 sale lines; service-call median of 7, local machine):
+
+| Action | Before | After |
+|---|---|---|
+| Open one sale | 18.9 ms | 3.7 ms |
+| Recent sales page | 64.2 ms | 9.0 ms |
+| Dashboard summary | 59.1 ms | 10.8 ms |
+| Daily report | 54.4 ms | 6.4 ms |
+| Product page | 36.3 ms | 11.6 ms |
+| Customer page | 51.2 ms | 17.8 ms |
+| Record a sale | 43.1 ms | 7.0 ms |
+
+- **Little or no change**: monthly report, price changes over 30 days, customer list and 7 days of stock movements. The customer list loads every customer's full sales history to work out balances; that is the next thing to look at if it feels slow.
+- **Not shown to help yet**: `ReturnItem(returnId)` was not used at this size, and purchase receipts were not in the benchmark. Both are kept because the app looks rows up that way.
+- **Verification**: backend 17 suites / 124 tests; schema and migrations match. No frontend changes.
+
+---
+
+### Changing your password signs out other devices (2026-12-23 — verified locally)
+
+- **Problem**: changing your own password left every existing login working, for up to 30 days with "remember me".
+- **Server**: `updatePassword` raises `tokenVersion` in the same update as the new password and returns a replacement session for the device making the change. The new cookie ends when the old session would have, so "remember me" is kept but never extended. A wrong current password signs nobody out.
+- **App**: when a page's request returns 401, the app now rechecks `/auth/me`, clears cached data and goes to the login page. Before, an ended session left the old screens up with error messages.
+- **Tests**: the shared `helpers.js` now uses the cookie returned by the password change, since the old one is revoked.
+- **Verification**: backend 17 suites / 125 tests; frontend 19 files / 81 tests; `tsc`, lint and build clean. Two-browser walkthrough: the changing device stayed logged in after a reload, the other went to login without a reload, the old password was refused.
+- **Found**: emailed reset links could be reused for 30 minutes; fixed in the next entry.
+
+---
+
+### Password-reset links work once (2026-12-23 — verified locally)
+
+- **Problem**: an emailed reset link kept working for its full 30 minutes, even after it was used or the password was changed.
+- **Fix**: links carry the `tokenVersion` they were issued under. The reset is one conditional update that applies only while that version is current and then raises it, so one use, or any other password change, cancels every link already sent, and two simultaneous uses cannot both succeed.
+- **Side effect**: logging out also raises `tokenVersion`, so it cancels an unused link. Links sent before this version is deployed stop working; the user requests another.
+- **Page**: the refusal says the link has expired or been used, and the reset page now has a "Request a new link" link.
+- **Verification**: backend 18 suites / 129 tests, including simultaneous use; frontend 81 tests; `tsc`, lint and build clean; reset page walked through in a browser. Real email delivery was not tested; the email send was mocked.
+
+---
+
+### Exact sale amounts (2026-12-23 — verified locally)
+
+- **Problem**: see ADR-27. Twenty dozen at 1,000 were stored as 19,999.992, and returning a 1,000 line in three parts refunded 999.99.
+- **Changed**: exact columns for sales, sale lines, credit payments and returns; pack prices sent and totalled whole; staged returns add up to the full line; report, dashboard and customer totals rounded so exports carry no float residue. Older registers that send no `packPrice` still work.
+- **Migration**: `20261223210000_exact_sale_money` rounds existing rows, repairing values such as 999.9996. Checked by converting old-style rows, including a part-paid credit sale that then settled exactly.
+- **Verification**: backend 19 suites / 136 tests; frontend 20 files / 84 tests; `tsc`, lint and build clean; schema and migrations match. Register and server rounding agreed on 300,000 random sales. Browser: 20 dozen charged, saved and printed as exactly 20,000.00.
+- **Found while checking**: basket prices could carry float residue (1984.1999999999998) and round differently from the server; now cleaned when an item is added.
+- **Cost**: turning decimals into numbers makes money-heavy reads slower. With 80,000 sales the monthly report went from 113 to 222 ms and the customer list from 91 to 183 ms.

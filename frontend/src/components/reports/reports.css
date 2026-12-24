@@ -87,6 +87,9 @@
 .report-employee-products li { gap:12px; font-size:11px; padding-block:4px; }.report-employee-products li>span:first-child { min-width:0; overflow-wrap:anywhere; }.report-employee-products li>span:last-child { flex-shrink:0; }
 .report-products-list li,.report-alert-list li { display:flex; justify-content:space-between; align-items:center; gap:15px; padding:15px 0; border-bottom:1px solid var(--border); font-size:11px; }.report-products-list li:last-child,.report-alert-list li:last-child { border:0; }
 .report-products-list li>div { min-width:0; }.report-products-list p { overflow-wrap:anywhere; }.report-products-list li>span { flex-shrink:0; }
+.report-price-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.report-price-list button { width:100%; display:flex; justify-content:space-between; align-items:flex-start; gap:15px; padding:14px 8px; border-bottom:1px solid var(--border); border-radius:6px; font-size:11px; line-height:1.6; text-align:left; cursor:pointer; }.report-price-list button:hover { background:var(--muted); }.report-price-list button:focus-visible { outline:2px solid var(--dash-green); outline-offset:-2px; }
+.report-price-list li:last-child button { border-bottom-color:transparent; }.report-price-list button>span:first-child { min-width:0; overflow-wrap:anywhere; }.report-price-list button>span:last-child { flex-shrink:0; max-width:45%; text-align:right; overflow-wrap:anywhere; }
 .report-stock-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }.report-stock-context { display:flex; gap:8px; font-size:11px; line-height:1.6; color:var(--muted-foreground); }.report-stock-context svg { flex-shrink:0; }
 .report-alert-list li>div { min-width:0; }.report-alert-list p { overflow-wrap:anywhere; }.report-alert-list li>span { flex-shrink:0; }
 .reports-page .report-date-error { padding:22px; background:var(--card); border:1px solid var(--border); border-radius:12px; font-size:12px; color:var(--muted-foreground); }

@@ -14,7 +14,7 @@ const asyncHandler = require("../utils/asyncHandler");
  * Create a new business (SuperAdmin only)
  */
 const create = asyncHandler(async (req, res) => {
-  const { name, phone, email, country, location } = req.body;
+  const { name, phone, email, country, location, timezone } = req.body;
 
   const business = await createBusiness({
     name,
@@ -22,6 +22,7 @@ const create = asyncHandler(async (req, res) => {
     email,
     country,
     location,
+    timezone,
     ownerId: req.user.id,
   });
 
@@ -72,6 +73,7 @@ const update = asyncHandler(async (req, res) => {
     phone,
     email,
     location,
+    timezone,
     receiptTitle,
     receiptFooterNote,
     receiptShowSignature,
@@ -87,6 +89,7 @@ const update = asyncHandler(async (req, res) => {
       phone,
       email,
       location,
+      timezone,
       receiptTitle,
       receiptFooterNote,
       receiptShowSignature,

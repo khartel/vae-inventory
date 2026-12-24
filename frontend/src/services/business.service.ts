@@ -13,6 +13,7 @@ export interface BusinessDetail {
   country: string
   location: string
   currency: string
+  timezone: string
   createdAt: string
   warehouses: Array<{ id: string; name: string; isPrimary: boolean; location: string | null }>
   businessUsers: Array<{
@@ -38,6 +39,7 @@ export interface BusinessListItem {
   country: string
   location: string
   currency: string
+  timezone: string
   createdAt: string
   warehouses: Array<{ id: string; name: string; location: string | null }>
   _count: {
@@ -63,6 +65,7 @@ export interface CreateBusinessInput {
   email?: string
   country: string
   location: string
+  timezone?: string
 }
 
 // Editable business fields, including receipt-branding customization
@@ -72,6 +75,7 @@ export interface UpdateBusinessInput {
   phone?: string
   email?: string
   location?: string
+  timezone?: string
   receiptTitle?: string
   receiptFooterNote?: string
   receiptShowSignature?: boolean

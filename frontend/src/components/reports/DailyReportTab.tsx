@@ -10,6 +10,7 @@ import type { DailyReport } from "@/services/report.service"
 import { useAuth } from "@/context/AuthContext"
 import { useActiveBusiness } from "@/hooks/useActiveBusiness"
 import { formatDate, formatMoney } from "@/lib/format"
+import { todayIso } from "@/lib/business-date"
 import { downloadCsv } from "@/lib/csv"
 import { downloadPdfReport } from "@/lib/pdf"
 import { EmptyState } from "@/components/EmptyState"
@@ -28,11 +29,6 @@ import {
 } from "@/components/ui/table"
 import { CalendarDays } from "lucide-react"
 import { useTranslation } from "react-i18next"
-
-// Today's date as YYYY-MM-DD, used as the default value for the date picker.
-function todayIso() {
-  return new Date().toISOString().slice(0, 10)
-}
 
 // Time-only (e.g. "2:45 PM"), for the transaction list rows below — the
 // date itself is already the tab's own context, so repeating it per row
@@ -96,7 +92,8 @@ export function DailyReportTab() {
   const { activeBusinessId } = useAuth()
   const activeBusiness = useActiveBusiness()
   const currency = activeBusiness?.currency ?? "USD"
-  const [date, setDate] = useState(todayIso)
+  const timeZone = activeBusiness?.timezone
+  const [date, setDate] = useState(() => todayIso(timeZone))
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null)
 
   const query = useQuery({
@@ -182,7 +179,7 @@ export function DailyReportTab() {
         { label: "Items sold", items: [{ label: "CSV", onClick: downloadItemsCsv }, { label: "PDF", onClick: downloadItemsPdf }] },
         { label: "Full report", items: [{ label: "CSV", onClick: downloadFullCsv }, { label: "PDF", onClick: downloadFullPdf }] },
       ]} />
-    }><ReportDateField label="Report date" value={date} onChange={setDate} /><Button variant="ghost" size="sm" onClick={() => setDate(todayIso())}>{t("Today")}</Button></ReportToolbar>
+    }><ReportDateField label="Report date" value={date} onChange={setDate} /><Button variant="ghost" size="sm" onClick={() => setDate(todayIso(timeZone))}>{t("Today")}</Button></ReportToolbar>
   )
   if (!date) return <div className="report-view">{dateControls}<p className="report-date-error">{t("Select a date to view this report.")}</p></div>
   if (query.isLoading) return <div className="report-view">{dateControls}<Skeleton className="h-64 rounded-xl" /></div>

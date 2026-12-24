@@ -7,10 +7,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import * as authService from "@/services/auth.service"
 import type { AuthUser } from "@/types"
 import i18n, { consumePendingLanguageSync } from "@/i18n"
+import { ApiError } from "@/lib/api-client"
 
 // localStorage key used to persist which business the user last had selected,
 // so the choice survives page reloads.
 const ACTIVE_BUSINESS_KEY = "d-inventory:active-business-id"
+
+const isUnauthorized = (error: unknown) => error instanceof ApiError && error.statusCode === 401
 
 // Public shape of the auth context consumed via `useAuth()`.
 interface AuthContextValue {
@@ -18,6 +21,11 @@ interface AuthContextValue {
   user: AuthUser | null
   /** True while the initial "who am I" (/auth/me) request is in flight. */
   isLoading: boolean
+  /**
+   * True when /auth/me failed for a reason other than "not logged in" (429, 5xx,
+   * network error) and there is no cached user. Only a 401 means logged out.
+   */
+  sessionError: boolean
   /** Convenience flag: true once `user` has resolved to a non-null value. */
   isAuthenticated: boolean
   /** id of the business currently "in focus" (see hooks/useActiveBusiness.ts). */
@@ -57,7 +65,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     staleTime: 5 * 60 * 1000,
   })
 
-  const user = meQuery.data ?? null
+  // A 401 ends the session even when an earlier user is still cached, e.g.
+  // after the password was changed on another device.
+  const loggedOut = isUnauthorized(meQuery.error)
+  const user = loggedOut ? null : (meQuery.data ?? null)
+  const sessionError = !user && meQuery.isError && !loggedOut
+
+  // When any page's data request says the session is over, check /auth/me
+  // straight away instead of leaving the page full of errors.
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "error" || event.query.queryKey[0] === "auth") return
+        if (isUnauthorized(event.action.error) && queryClient.getQueryData(["auth", "me"])) queryClient.invalidateQueries({ queryKey: ["auth", "me"] })
+      }),
+    [queryClient]
+  )
+
+  // Don't leave this user's data behind for whoever logs in next.
+  const sessionEnded = loggedOut && !!meQuery.data
+  useEffect(() => {
+    if (sessionEnded) queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "auth" })
+  }, [sessionEnded, queryClient])
 
   const setActiveBusinessId = (id: string | null) => {
     setActiveBusinessIdState(id)
@@ -153,6 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       isLoading: meQuery.isLoading,
+      sessionError,
       isAuthenticated: !!user,
       activeBusinessId,
       setActiveBusinessId,
@@ -176,7 +206,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refetchMe: meQuery.refetch,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [user, meQuery.isLoading, activeBusinessId]
+    [user, meQuery.isLoading, sessionError, activeBusinessId]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

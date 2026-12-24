@@ -49,6 +49,10 @@ export interface ReturnRecord {
   id: string
   refundMethod: RefundMethod
   refundAmount: number
+  // For CREDIT_BALANCE returns: the part of the refund handed back in cash
+  // (the rest reduced the balance). Always 0 for CASH returns, where
+  // `refundAmount` itself is the cash given.
+  cashRefundAmount: number
   reason: string | null
   createdAt: string
   processedBy: { id: string; fullName: string; username: string }
@@ -85,6 +89,9 @@ export interface Transaction {
 // Payload for ringing up a new sale (POS checkout). Sold against the
 // current user's active warehouse/business context on the backend.
 export interface CreateTransactionInput {
+  // Idempotency key for the ticket; resending the same id with the same payload
+  // returns the originally recorded sale instead of recording a second one.
+  clientRequestId?: string
   paymentMethod: PaymentMethod
   // Required for CREDIT (must reference an existing customer); ignored for
   // CASH/TRANSFER, which use free-text customerName instead.
@@ -100,6 +107,9 @@ export interface CreateTransactionInput {
     discountPercent?: number
     unitLabel?: string
     unitQuantity?: number
+    // Price of one whole pack; the server totals the line from this so that
+    // dividing it into a per-piece `unitPrice` never loses kobo.
+    packPrice?: number
   }>
 }
 

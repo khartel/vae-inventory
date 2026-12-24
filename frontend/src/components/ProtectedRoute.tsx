@@ -1,22 +1,36 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom"
 import { useAuth } from "@/context/AuthContext"
 import { Loader2 } from "lucide-react"
+import { ErrorState } from "@/components/ErrorState"
 
 /**
  * Route guard rendered as a layout route wrapping protected pages (renders
  * `<Outlet />` for whatever child route matched). While auth state is still
  * being resolved it shows a full-screen spinner; if the user isn't
- * authenticated it redirects to `/login`; if the user must change their
+ * authenticated it redirects to `/login` (only when the server said 401 — a
+ * rate limit, server error or network failure shows a retry screen instead); if the user must change their
  * password it forces them to `/change-password` until that's done.
  */
 export function ProtectedRoute() {
-  const { isAuthenticated, isLoading, user } = useAuth()
+  const { isAuthenticated, isLoading, sessionError, refetchMe, user } = useAuth()
   const location = useLocation()
 
   if (isLoading) {
     return (
       <div className="flex min-h-svh items-center justify-center">
         <Loader2 className="size-6 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
+
+  if (!isAuthenticated && sessionError) {
+    return (
+      <div className="flex min-h-svh items-center justify-center p-6">
+        <ErrorState
+          title="Could not check your session"
+          description="We couldn't reach the server just now. You are not logged out. Please try again."
+          onRetry={() => void refetchMe()}
+        />
       </div>
     )
   }

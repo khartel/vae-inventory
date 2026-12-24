@@ -66,7 +66,7 @@ async function addAndLoginTeamMember(ownerCookie, businessId, role = "EMPLOYEE",
     .post("/api/auth/login")
     .send({ username, password: defaultPassword });
 
-  const cookie = loginRes.headers["set-cookie"];
+  let cookie = loginRes.headers["set-cookie"];
   let user = loginRes.body.data.user;
   if (!skipPasswordChange) {
     const changed = await request(app)
@@ -74,6 +74,8 @@ async function addAndLoginTeamMember(ownerCookie, businessId, role = "EMPLOYEE",
       .set("Cookie", cookie)
       .send({ currentPassword: defaultPassword, newPassword: `Onboarded!${suffix}` });
     if (changed.status !== 200) throw new Error(`Staff onboarding failed with status ${changed.status}`);
+    // Changing a password revokes the old session and sets a new cookie.
+    cookie = changed.headers["set-cookie"];
     const me = await request(app).get("/api/auth/me").set("Cookie", cookie);
     if (me.status !== 200) throw new Error(`Staff profile fetch failed with status ${me.status}`);
     user = me.body.data;

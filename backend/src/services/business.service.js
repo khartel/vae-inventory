@@ -1,5 +1,6 @@
 const prisma = require("../utils/prisma");
 const { getCurrencyForCountry } = require("../utils/currencies");
+const { isValidTimezone, withResolvedTimezone } = require("../utils/businessTime");
 const AppError = require("../utils/AppError");
 const { recordAudit } = require("../utils/auditLog");
 
@@ -20,7 +21,11 @@ const { recordAudit } = require("../utils/auditLog");
  * @returns {Promise<object>} The created business, including owner info,
  *   related counts, and the resolved `currencyDetails`.
  */
-const createBusiness = async ({ name, phone, email, country, location, ownerId }) => {
+const createBusiness = async ({ name, phone, email, country, location, timezone, ownerId }) => {
+  if (timezone !== undefined && !isValidTimezone(timezone)) {
+    throw new AppError("Invalid timezone", 400);
+  }
+
   // Get currency based on country
   const currency = getCurrencyForCountry(country);
 
@@ -33,6 +38,7 @@ const createBusiness = async ({ name, phone, email, country, location, ownerId }
       country,
       location,
       currency: currency.code,
+      ...(timezone !== undefined && { timezone: timezone.trim() }),
       ownerId,
     },
     include: {
@@ -76,7 +82,7 @@ const createBusiness = async ({ name, phone, email, country, location, ownerId }
   });
 
   return {
-    ...business,
+    ...withResolvedTimezone(business),
     currencyDetails: currency,
   };
 };
@@ -113,7 +119,7 @@ const getMyBusinesses = async (ownerId) => {
     orderBy: { createdAt: "desc" },
   });
 
-  return businesses;
+  return businesses.map(withResolvedTimezone);
 };
 
 /**
@@ -205,7 +211,7 @@ const getBusinessById = async (businessId, userId, role) => {
     throw new AppError("Business not found or access denied", 404);
   }
 
-  return business;
+  return withResolvedTimezone(business);
 };
 
 /**
@@ -230,6 +236,7 @@ const updateBusiness = async (
     phone,
     email,
     location,
+    timezone,
     receiptTitle,
     receiptFooterNote,
     receiptShowSignature,
@@ -237,6 +244,10 @@ const updateBusiness = async (
     lowStockThresholdsByUnit,
   }
 ) => {
+  if (timezone !== undefined && !isValidTimezone(timezone)) {
+    throw new AppError("Invalid timezone", 400);
+  }
+
   // Make sure this business belongs to this owner
   const existing = await prisma.business.findFirst({
     where: { id: businessId, ownerId },
@@ -253,6 +264,7 @@ const updateBusiness = async (
       ...(phone && { phone }),
       ...(email && { email }),
       ...(location && { location }),
+      ...(timezone !== undefined && { timezone: timezone.trim() }),
       ...(receiptTitle !== undefined && { receiptTitle }),
       ...(receiptFooterNote !== undefined && { receiptFooterNote }),
       ...(receiptShowSignature !== undefined && { receiptShowSignature }),
@@ -261,7 +273,7 @@ const updateBusiness = async (
     },
   });
 
-  return updated;
+  return withResolvedTimezone(updated);
 };
 
 /**

@@ -81,5 +81,21 @@
   "Stock health appears after products have stock recorded in a warehouse.": "L’état du stock apparaît une fois le stock des produits enregistré dans un entrepôt.",
   "Quantity / alert threshold": "Quantité / seuil d’alerte",
   "Could not download report. Please try again.": "Impossible de télécharger le rapport. Veuillez réessayer.",
-  "Healthy": "Stock sain"
+  "Healthy": "Stock sain",
+  "Price changes": "Changements de prix",
+  "Sales where the price charged was different from the product's set price, including discounts. Sales made before this report was added are not included.": "Ventes dont le prix facturé était différent du prix fixé pour le produit, remises comprises. Les ventes antérieures à l’ajout de ce rapport ne sont pas incluses.",
+  "Sold below set price": "Vendu sous le prix fixé",
+  "Sold above set price": "Vendu au-dessus du prix fixé",
+  "{{count}} items sold below": "{{count}} article(s) vendu(s) en dessous",
+  "1 item sold below": "1 article vendu en dessous",
+  "{{count}} items sold above": "{{count}} article(s) vendu(s) au-dessus",
+  "1 item sold above": "1 article vendu au-dessus",
+  "Difference from set prices": "Écart par rapport aux prix fixés",
+  "All price changes": "Tous les changements de prix",
+  "Open an item to see the full sale.": "Ouvrez un article pour voir la vente complète.",
+  "Set price {{setPrice}}, charged {{chargedPrice}} per {{unit}}": "Prix fixé {{setPrice}}, facturé {{chargedPrice}} par {{unit}}",
+  "{{amount}} below": "{{amount}} en dessous",
+  "{{amount}} above": "{{amount}} au-dessus",
+  "No price changes": "Aucun changement de prix",
+  "Every sale in this period used the set price.": "Toutes les ventes de cette période ont utilisé le prix fixé."
 }

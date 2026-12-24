@@ -3,10 +3,19 @@ const canViewCostPrice = (businessRole) => ["SUPERADMIN", "ADMIN"].includes(busi
 
 const stripItemCostPrice = ({ costPrice, ...item }) => item;
 
+/** Never expose internal idempotency payload hashes in any API response. */
+const stripTransactionInternalFields = ({ requestHash, ...transaction }) => transaction;
+
 /** Default to hiding costs, including when a service is called without options. */
 const withTransactionCostVisibility = (transaction, { includeCostPrice = false } = {}) => {
-  if (includeCostPrice) return transaction;
-  return { ...transaction, items: transaction.items.map(stripItemCostPrice) };
+  const clean = stripTransactionInternalFields(transaction);
+  if (includeCostPrice) return clean;
+  return { ...clean, items: clean.items.map(stripItemCostPrice) };
 };
 
-module.exports = { canViewCostPrice, stripItemCostPrice, withTransactionCostVisibility };
+module.exports = {
+  canViewCostPrice,
+  stripItemCostPrice,
+  stripTransactionInternalFields,
+  withTransactionCostVisibility,
+};

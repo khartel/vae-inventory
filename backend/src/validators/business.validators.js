@@ -3,6 +3,9 @@
  * a business, and route params carrying a business id).
  */
 const { z } = require("zod");
+const { isValidTimezone } = require("../utils/businessTime");
+
+const timezoneSchema = z.string().trim().refine(isValidTimezone, "Invalid timezone");
 
 /** Validates POST /businesses - creates a new business; country determines the default currency. */
 const createBusinessSchema = {
@@ -12,6 +15,7 @@ const createBusinessSchema = {
     email: z.string().email("Invalid email address").optional().or(z.literal("")),
     country: z.string().trim().min(1, "Country is required"),
     location: z.string().trim().min(1, "Location is required"),
+    timezone: timezoneSchema.optional(),
   }),
 };
 
@@ -27,6 +31,7 @@ const updateBusinessSchema = {
     phone: z.string().trim().min(7).optional(),
     email: z.string().email("Invalid email address").optional().or(z.literal("")),
     location: z.string().trim().min(1).optional(),
+    timezone: timezoneSchema.optional(),
     receiptTitle: z.string().trim().min(1).max(40).optional(),
     receiptFooterNote: z.string().trim().max(200).optional(),
     receiptShowSignature: z.boolean().optional(),

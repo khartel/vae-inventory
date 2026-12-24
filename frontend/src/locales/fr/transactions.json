@@ -9,5 +9,8 @@
   "Served by {{name}}": "Servi par {{name}}",
   "Payment method:": "Mode de paiement :",
   "Customer signature": "Signature du client",
-  "Received by": "Reçu par"
+  "Received by": "Reçu par",
+  "{{credit}} off the balance, {{cash}} back in cash": "{{credit}} en moins sur le solde, {{cash}} en espèces",
+  "Cash refund cannot exceed {{amount}} net paid on this sale.": "Le remboursement en espèces ne peut pas dépasser {{amount}} payés nets sur cette vente.",
+  "No refund balance remains on this sale.": "Aucun montant remboursable ne reste sur cette vente."
 }

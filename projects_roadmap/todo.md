@@ -1,6 +1,27 @@
 # Current backlog
 
-Latest work (2026-11-23): Completed and verified both paired Antigravity + Codex hardening batches locally (**12/12 backend Jest suites / 104/104 tests** against live PostgreSQL `_test` DB; frontend `tsc -b && vite build` clean, `oxlint` 0 errors, Vitest **15/15 files / 61/61 tests**; Codex Turn 5 review signed off). Remaining before final closure/deployment: light/dark/mobile browser walkthrough of the updated Stock Movements UI, confirming the first GitHub Actions CI run after push, and running `prisma migrate deploy` (for `20261123100000_add_stock_movement_batches`) + `prisma generate` + backend restart on deployment. Optional follow-ups: request idempotency for stock transfers and a partial unique index for primary warehouses. See `completed.md` for details.
+Latest work (2026-12-23): Exact sale money on branch `fix/exact-sale-amounts`, based on `fix/single-use-reset-links`; not committed or deployed. **Adds migration `20261223210000_exact_sale_money`, which converts existing amounts: back up first, then run `npx prisma migrate deploy`, `npx prisma generate` and restart the backend.** Details in `completed.md`, rule in `decisions.md` ADR-27.
+
+Previous batch (2026-12-23): Single-use password-reset links on branch `fix/single-use-reset-links`, based on `fix/password-change-sessions` (`2a6e6e8`); all six branches pushed, not merged or deployed. No migration.
+
+Previous batch (2026-12-23): Changing your own password now signs out other devices, on branch `fix/password-change-sessions` (`1f363c4`), based on `perf/database-indexes`; not pushed or deployed. No migration.
+
+Previous batch (2026-12-23): Lookup indexes on branch `perf/database-indexes` (`f5a6740`), based on `fix/pdf-currency-symbols`; not pushed or deployed. **Adds migration `20261223200000_lookup_indexes`: run `npx prisma migrate deploy`.** Details in `completed.md`.
+
+Previous batch (2026-12-23): PDF currency signs fixed on branch `fix/pdf-currency-symbols` (`d76f054`), based on `feat/price-change-log`; not pushed. Frontend only, no migration.
+
+Previous batch (2026-12-23): Price-change report on branch `feat/price-change-log` (`ea2487f`), which is based on `fix/sales-safety-and-timezones`; not pushed or deployed. **Adds migration `20261223180000_transaction_item_catalog_price`: run `npx prisma migrate deploy`, `npx prisma generate`, then restart the backend before using it.** Details in `completed.md`.
+
+Previous batch (2026-12-23): Sales-safety and business-timezone batch, implemented through Antigravity and reviewed line by line; verified locally (backend 118/118, frontend 75/75, browser walkthrough). Committed to `fix/sales-safety-and-timezones` (`c9bfb25`), not pushed or deployed. **Before running this version against any database, run `npx prisma migrate deploy` (adds `20261223120000_sales_safety_and_timezone`), then `npx prisma generate`, then restart the backend.** Details in `completed.md`; refund rule and timezone rule in `decisions.md` ADR-25/26.
+
+Open findings from the 2026-12-23 codebase review, in suggested order:
+
+- [ ] Low priority: the 5-minute token between the password and 2FA steps of a login survives a password change. It still needs the authenticator code. Could carry `tokenVersion` like reset links do.
+- [ ] Product prices, cost prices and all quantities are still `Float`. Sales copy prices as exact decimals, so this does not affect recorded money.
+- [ ] Update dependencies flagged by `npm audit` (start with `axios`, `zod`, `proxy-addr`, React Router).
+- [ ] Confirm on the live demo that `req.ip` is the real client behind Vercel + Render (`trust proxy` is 1). If not, logged-out traffic and the login limit are shared by everyone.
+
+Earlier work (2026-11-23): Completed and verified both paired Antigravity + Codex hardening batches locally (**12/12 backend Jest suites / 104/104 tests** against live PostgreSQL `_test` DB; frontend `tsc -b && vite build` clean, `oxlint` 0 errors, Vitest **15/15 files / 61/61 tests**; Codex Turn 5 review signed off). Remaining before final closure/deployment: light/dark/mobile browser walkthrough of the updated Stock Movements UI, confirming the first GitHub Actions CI run after push, and running `prisma migrate deploy` (for `20261123100000_add_stock_movement_batches`) + `prisma generate` + backend restart on deployment. Optional follow-ups: request idempotency for stock transfers and a partial unique index for primary warehouses. See `completed.md` for details.
 
 Previous work: Reports redesign (2026-11-13), completed locally with build, regression and responsive browser checks. PDF generation is verified; saving a PDF in the preview browser remains unconfirmed. See `completed.md` for details. Previous receipt-print output also awaits the user's browser check; expanded countries, Pocket Register and purchasing are recorded there.
 

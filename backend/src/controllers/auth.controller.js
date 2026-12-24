@@ -155,11 +155,18 @@ const me = asyncHandler(async (req, res) => {
 
 /**
  * POST /api/auth/change-password
+ * Signs out every other device; this one stays logged in on a new cookie.
  */
 const changePassword = asyncHandler(async (req, res) => {
   const { currentPassword, newPassword } = req.body;
 
-  await updatePassword(req.user.id, currentPassword, newPassword);
+  const { token, expiresInSeconds } = await updatePassword(
+    req.user.id,
+    currentPassword,
+    newPassword,
+    req.user.exp
+  );
+  res.cookie("token", token, { ...AUTH_COOKIE_OPTIONS(), maxAge: expiresInSeconds * 1000 });
 
   return sendSuccess(res, {
     message: "Password updated successfully",

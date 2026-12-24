@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react"
 import { ArrowRight, Minus, Pencil, Plus, ShoppingBag, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { formatMoney } from "@/lib/format"
+import { lineTotal } from "@/lib/money"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -64,7 +65,7 @@ function CartLineEditor({ line, currency, onSave, onRemove, onClose }: {
           }} /></label>
         </div>
         {!valid && <p className="pocket-error" role="alert">{t("Enter a positive quantity and price, with a discount below 100%.")}</p>}
-        <div className="pocket-add-total"><span>{t("Line total")}</span><strong>{formatMoney(valid ? Number(quantity) * Number(price) : 0, currency)}</strong></div>
+        <div className="pocket-add-total"><span>{t("Line total")}</span><strong>{formatMoney(valid ? lineTotal(Number(price), Number(quantity)) : 0, currency)}</strong></div>
         <div className="pocket-editor-actions"><Button type="button" variant="outline" className="pocket-button" onClick={onRemove}><Trash2 className="size-4" />{t("Remove product")}</Button><Button type="submit" className="pocket-button pocket-primary" disabled={!valid}>{t("Save changes")}</Button></div>
       </form>
     </DialogContent>
@@ -82,7 +83,7 @@ export function CartItemsPanel({ cart, currency, onQuantityChange, onUpdate, onR
       {cart.length === 0 ? <div className="pocket-empty"><ShoppingBag className="size-8" /><h3>{t("Your basket is ready")}</h3><p>{t("Add a product to start the sale.")}</p></div> : cart.map((line) => {
         const otherQuantity = cart.reduce((sum, other) => sum + (other.productId === line.productId && other.unit !== line.unit ? other.quantity * other.unitFactor : 0), 0)
         return <article className="pocket-cart-line" key={`${line.productId}-${line.unit}`}>
-          <div className="pocket-line-top"><button type="button" className="pocket-line-edit" onClick={() => setEditing(line)} aria-label={t("Edit {{name}}", { name: line.name })}>{line.name}<Pencil className="size-3" /></button><strong className="pocket-line-total">{formatMoney(line.quantity * line.unitPrice, currency)}</strong></div>
+          <div className="pocket-line-top"><button type="button" className="pocket-line-edit" onClick={() => setEditing(line)} aria-label={t("Edit {{name}}", { name: line.name })}>{line.name}<Pencil className="size-3" /></button><strong className="pocket-line-total">{formatMoney(lineTotal(line.unitPrice, line.quantity), currency)}</strong></div>
           <p className="pocket-line-meta">{line.unit} · {formatMoney(line.unitPrice, currency)} / {line.unit}</p>
           <div className="pocket-line-bottom"><div className="pocket-quantity"><Button type="button" variant="ghost" size="icon" aria-label={t("Decrease quantity of {{name}}", { name: line.name })} onClick={() => onQuantityChange(line, line.quantity - 1)}><Minus className="size-3.5" /></Button><span>{line.quantity}</span><Button type="button" variant="ghost" size="icon" aria-label={t("Increase quantity of {{name}}", { name: line.name })} disabled={otherQuantity + (line.quantity + 1) * line.unitFactor > line.availableStock} onClick={() => onQuantityChange(line, line.quantity + 1)}><Plus className="size-3.5" /></Button></div>
             {line.discountPercent != null && line.discountPercent > 0 && <span className="pocket-discount">−{line.discountPercent}%</span>}

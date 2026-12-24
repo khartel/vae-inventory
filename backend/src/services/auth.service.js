@@ -4,6 +4,7 @@ const QRCode = require("qrcode");
 const prisma = require("../utils/prisma");
 const { generateToken, verifyToken, generateShortLivedToken } = require("../utils/jwt.utils");
 const { getCurrencyForCountry } = require("../utils/currencies");
+const { withResolvedTimezone } = require("../utils/businessTime");
 const { sendEmail, passwordResetEmailHtml, welcomeEmailHtml, getPrimaryClientUrl } = require("../utils/email.utils");
 const logger = require("../utils/logger");
 const AppError = require("../utils/AppError");
@@ -20,6 +21,7 @@ const BUSINESS_SELECT = {
   name: true,
   country: true,
   currency: true,
+  timezone: true,
   location: true,
   receiptTitle: true,
   receiptFooterNote: true,
@@ -62,10 +64,10 @@ const USER_WITH_BUSINESSES_INCLUDE = {
  */
 const buildBusinessesList = (user) => {
   if (user.role === "SUPERADMIN") {
-    return user.ownedBusinesses;
+    return user.ownedBusinesses.map(withResolvedTimezone);
   }
   return user.businessUsers.map((bu) => ({
-    ...bu.business,
+    ...withResolvedTimezone(bu.business),
     businessUserId: bu.id,
     roleInBusiness: bu.role,
   }));
@@ -151,6 +153,15 @@ const registerSuperAdmin = async ({ fullName, username, phone, email, password }
   return user;
 };
 
+/** Claims carried by every session JWT, wherever it is issued. */
+const sessionClaims = (user) => ({
+  id: user.id,
+  username: user.username,
+  role: user.role,
+  tokenVersion: user.tokenVersion,
+  tokenType: "session",
+});
+
 /**
  * Builds the final session (JWT + normalized user/businesses shape) for a
  * fully-authenticated user - i.e. password verified, and 2FA verified too
@@ -158,16 +169,7 @@ const registerSuperAdmin = async ({ fullName, username, phone, email, password }
  * 2FA-verify path so both produce an identical session shape.
  */
 const issueSession = (user, rememberMe) => {
-  const token = generateToken(
-    {
-      id: user.id,
-      username: user.username,
-      role: user.role,
-      tokenVersion: user.tokenVersion,
-      tokenType: "session",
-    },
-    rememberMe
-  );
+  const token = generateToken(sessionClaims(user), rememberMe);
 
   const businesses = buildBusinessesList(user);
 
@@ -290,7 +292,10 @@ const requestPasswordReset = async (email) => {
 
   if (!user) return;
 
-  const resetToken = generateShortLivedToken({ id: user.id, purpose: "password-reset" }, "30m");
+  const resetToken = generateShortLivedToken(
+    { id: user.id, purpose: "password-reset", tokenVersion: user.tokenVersion },
+    "30m"
+  );
   const resetUrl = `${getPrimaryClientUrl()}/reset-password?token=${resetToken}`;
 
   sendEmail({
@@ -302,42 +307,45 @@ const requestPasswordReset = async (email) => {
   });
 };
 
+const invalidResetLink = () =>
+  new AppError("This reset link has expired or has already been used. Please request a new one.", 401);
+
 /**
- * Completes a password reset: verifies the token from the emailed link,
- * sets the new password, and invalidates every existing session (same
- * `invalidateSessions` used on logout) - a forgotten/possibly-leaked
- * password being reset is exactly the situation where signing out every
- * other device is the right call.
+ * Completes a password reset: verifies the token from the emailed link, sets
+ * the new password, and signs out every existing session - a forgotten or
+ * possibly-leaked password is exactly when that's the right call.
+ *
+ * Links are single-use. Each carries the `tokenVersion` it was issued under,
+ * and the update only applies while that is still current, then raises it. So
+ * using one link, or changing the password any other way, cancels every link
+ * already sent, and two simultaneous uses of a link can't both succeed.
+ * Logging out raises `tokenVersion` too, so it also cancels unused links.
  *
  * @param {string} token
  * @param {string} newPassword
- * @throws {AppError} 401 if the token is missing/invalid/expired/wrong-purpose.
+ * @throws {AppError} 401 if the token is missing/invalid/expired/used/wrong-purpose.
  */
 const resetPassword = async (token, newPassword) => {
   let payload;
   try {
     payload = verifyToken(token);
   } catch {
-    throw new AppError("This reset link is invalid or has expired. Please request a new one.", 401);
+    throw invalidResetLink();
   }
 
-  if (payload.purpose !== "password-reset") {
-    throw new AppError("This reset link is invalid or has expired. Please request a new one.", 401);
-  }
-
-  const user = await prisma.user.findUnique({ where: { id: payload.id } });
-  if (!user) {
-    throw new AppError("This reset link is invalid or has expired. Please request a new one.", 401);
+  // Prisma ignores an undefined filter, so a link without a version must be
+  // refused here rather than reach the update below.
+  if (payload.purpose !== "password-reset" || !Number.isInteger(payload.tokenVersion)) {
+    throw invalidResetLink();
   }
 
   const passwordHash = await bcrypt.hash(newPassword, 12);
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash, mustChangePassword: false },
+  const updated = await prisma.user.updateMany({
+    where: { id: payload.id, tokenVersion: payload.tokenVersion },
+    data: { passwordHash, mustChangePassword: false, tokenVersion: { increment: 1 } },
   });
-
-  await invalidateSessions(user.id);
+  if (!updated.count) throw invalidResetLink();
 };
 
 /**
@@ -392,13 +400,19 @@ const getMe = async (userId) => {
  * issued a temporary/forced password (e.g. new team member, post-reset)
  * is no longer nagged to change it after doing so voluntarily.
  *
+ * Every existing session is revoked in the same update (`tokenVersion`), so
+ * a stolen login stops working, and the caller gets a replacement token. It
+ * ends when their current session would have, which keeps their "remember
+ * me" choice without letting a password change extend a login.
+ *
  * @param {string} userId - ID of the user changing their password.
  * @param {string} currentPassword - Plaintext current password to verify.
  * @param {string} newPassword - Plaintext new password to hash and store.
- * @returns {Promise<boolean>} true on success.
+ * @param {number} sessionExpiresAt - Expiry of the caller's current session (JWT `exp`, in seconds).
+ * @returns {Promise<{token: string, expiresInSeconds: number}>} The caller's replacement session.
  * @throws {AppError} 404 if user not found, 401 if currentPassword is wrong.
  */
-const updatePassword = async (userId, currentPassword, newPassword) => {
+const updatePassword = async (userId, currentPassword, newPassword, sessionExpiresAt) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
   });
@@ -414,15 +428,20 @@ const updatePassword = async (userId, currentPassword, newPassword) => {
 
   const passwordHash = await bcrypt.hash(newPassword, 12);
 
-  await prisma.user.update({
+  const updated = await prisma.user.update({
     where: { id: userId },
     data: {
       passwordHash,
       mustChangePassword: false,
+      tokenVersion: { increment: 1 },
     },
   });
 
-  return true;
+  const expiresInSeconds = Math.max(1, sessionExpiresAt - Math.floor(Date.now() / 1000));
+  return {
+    token: generateShortLivedToken(sessionClaims(updated), expiresInSeconds),
+    expiresInSeconds,
+  };
 };
 
 /**

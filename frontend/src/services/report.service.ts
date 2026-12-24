@@ -146,6 +146,41 @@ export interface ProductReport {
   mostQuantitySold: ProductReportItem[]
 }
 
+// Counts are sale lines; amounts are always positive money.
+export interface PriceChangeTotals {
+  belowCount: number
+  belowAmount: number
+  aboveCount: number
+  aboveAmount: number
+}
+
+// One sale line charged at something other than the product's set price at
+// the time. Quantity and prices are in the unit rung up (e.g. per dozen);
+// `difference` covers the whole line and is negative when sold below.
+export interface PriceChange {
+  id: string
+  transactionId: string
+  createdAt: string
+  customerName: string
+  employee: Employee
+  product: ProductRef
+  quantity: number
+  unit: string
+  setPrice: number
+  chargedPrice: number
+  difference: number
+}
+
+// Price-change report over a date range, newest sale first. Sales recorded
+// before the set price was saved with each sale are never included.
+export interface PriceChangeReport {
+  startDate: string
+  endDate: string
+  summary: PriceChangeTotals
+  byEmployee: Array<PriceChangeTotals & { employee: Employee }>
+  changes: PriceChange[]
+}
+
 // A single stock item flagged in the stock-health report.
 export interface StockAlertItem {
   id: string
@@ -186,6 +221,12 @@ export const getEmployeeReport = (businessId: string, startDate?: string, endDat
 export const getProductReport = (businessId: string, startDate?: string, endDate?: string) =>
   apiRequest<ProductReport>(
     apiClient.get(`/businesses/${businessId}/reports/products`, { params: { startDate, endDate } })
+  )
+
+/** Fetches sale lines charged above or below the product's set price over an optional date range. */
+export const getPriceChangeReport = (businessId: string, startDate?: string, endDate?: string) =>
+  apiRequest<PriceChangeReport>(
+    apiClient.get(`/businesses/${businessId}/reports/price-changes`, { params: { startDate, endDate } })
   )
 
 /** Fetches the current stock-health snapshot (out-of-stock/low-stock/healthy counts and items). */

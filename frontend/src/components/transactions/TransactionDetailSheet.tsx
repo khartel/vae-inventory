@@ -272,7 +272,14 @@ export function TransactionDetailSheet({
                           <span className="shrink-0 text-right font-medium text-slate-900">
                             {formatMoney(ret.refundAmount, currency)}
                             <span className="block text-xs font-normal text-slate-500">
-                              {ret.refundMethod === "CASH" ? t("Cash refund") : t("Credit balance reduced")}
+                              {ret.refundMethod === "CASH"
+                                ? t("Cash refund")
+                                : (ret.cashRefundAmount ?? 0) > 0
+                                  ? t("{{credit}} off the balance, {{cash}} back in cash", {
+                                      credit: formatMoney(ret.refundAmount - ret.cashRefundAmount, currency),
+                                      cash: formatMoney(ret.cashRefundAmount, currency),
+                                    })
+                                  : t("Credit balance reduced")}
                             </span>
                           </span>
                         </li>

@@ -10,7 +10,7 @@ import Reports from "./Reports"
 
 const scope = vi.hoisted(() => ({ id: "business-a", role: "ADMIN", globalRole: "SUPERADMIN" }))
 vi.mock("@/context/AuthContext", () => ({ useAuth: () => ({ activeBusinessId: scope.id, user: { role: scope.globalRole } }) }))
-vi.mock("@/hooks/useActiveBusiness", () => ({ useActiveBusiness: () => ({ id: scope.id, name: "Test store", currency: "GHS", roleInBusiness: scope.role }) }))
+vi.mock("@/hooks/useActiveBusiness", () => ({ useActiveBusiness: () => ({ id: scope.id, name: "Test store", currency: "GHS", timezone: "Africa/Accra", roleInBusiness: scope.role }) }))
 vi.mock("@/services/report.service")
 vi.mock("@/lib/csv")
 vi.mock("@/lib/pdf")

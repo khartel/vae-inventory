@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const prisma = require("../utils/prisma");
+const { withResolvedTimezone } = require("../utils/businessTime");
 const AppError = require("../utils/AppError");
 const { recordAudit } = require("../utils/auditLog");
 
@@ -23,6 +24,7 @@ const fetchAllSuperAdmins = async () => {
           name: true,
           country: true,
           currency: true,
+          timezone: true,
           createdAt: true,
           _count: {
             select: {
@@ -38,7 +40,10 @@ const fetchAllSuperAdmins = async () => {
     orderBy: { createdAt: "desc" },
   });
 
-  return superAdmins;
+  return superAdmins.map((superAdmin) => ({
+    ...superAdmin,
+    ownedBusinesses: superAdmin.ownedBusinesses.map(withResolvedTimezone),
+  }));
 };
 
 /**

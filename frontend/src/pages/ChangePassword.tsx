@@ -62,7 +62,7 @@ export default function ChangePassword() {
     try {
       await authService.changePassword(values)
       await refetchMe()
-      toast.success(t("Password updated successfully"))
+      toast.success(t("Password updated. Any other devices have been logged out."))
       navigate("/", { replace: true })
     } catch (error) {
       setServerError(error instanceof ApiError ? error.message : t("Could not update password"))

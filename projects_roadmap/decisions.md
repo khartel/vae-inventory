@@ -145,3 +145,21 @@ Chronological. Each entry: context → decision → consequences. Treat these as
 **Context**: Victor asked for the dashboard reference's Inventory/Sales/Purchases navigation and explicitly chose full supplier/purchase-order management. When asked how incoming stock affects product costs, he selected the latest received unit cost.
 **Decision**: Purchase drafts do not change stock. Ordering freezes the line data; each partial/full delivery is a separate idempotent receipt into the order's warehouse. Receipt writes, stock increments, RESTOCK history, latest product cost and the audit entry commit together. Cancellation closes only the unreceived remainder. Purchase data is manager-only, always scoped to business membership. Serializability plus version checks prevent concurrent over-receipts; retrying the same receipt reference/payload has no duplicate effect.
 **Consequences**: New sales inherit the latest received product cost; historical TransactionItem cost snapshots are unchanged. Purchase quantities/costs use base units with Decimal(16,4), totals round to two decimals. Delivery lead time is recorded per completed order. There is no supplier-payables ledger or money-transfer functionality. The redesigned dashboard continues to label reported sales as gross before returns (ADR-23).
+
+## ADR-25: Returns on credit sales reduce the debt first; cash back never exceeds cash paid (2026-12-23)
+
+**Context**: A credit sale with nothing paid could be refunded in cash while the full debt stayed open. Capping cash alone would have blocked legitimate cases, such as returning a single 1,000 item with 400 paid.
+**Decision**: A `CREDIT_BALANCE` return reduces the balance first and hands any excess back in cash, stored as `cashRefundAmount` and shown before staff confirm. A `CASH` return on a credit sale is limited to money paid minus cash already refunded. This replaces the earlier rule of rejecting returns worth more than the balance. Chosen during implementation and confirmed by Victor on 2026-12-23.
+**Consequences**: Any new balance calculation must use `computeCreditStats` and load `cashRefundAmount`. Cash and transfer sales are unaffected.
+
+## ADR-26: Calendar days belong to the business, not the server or browser (2026-12-23)
+
+**Context**: "Today" depended on the server's zone, so a 00:30 Lagos sale landed on the previous day on a UTC host.
+**Decision**: Each business has a timezone, resolved at read time. Date maths goes through `businessTime.js` (backend) and `business-date.ts` (frontend).
+**Consequences**: Don't use `toISOString().slice(...)` or server-local date functions for calendar dates. Changing a business's timezone regroups its past sales by day; it does not alter them. Countries with several zones fall back to UTC until one is chosen.
+
+## ADR-27: Sale money is exact decimal in the database and plain numbers in code (2026-12-23)
+
+**Context**: Amounts were `Float`, and a pack price was divided per piece then multiplied back, so a 1,000 dozen was stored as 999.9996.
+**Decision**: Amounts are `Decimal(16,2)`, per-unit prices `Decimal(18,6)`. The register sends `packPrice` and the server totals the line from it. Rounding is half-up in one helper per side (`backend/src/utils/money.js`, `frontend/src/lib/money.ts`), which must stay identical. `utils/prisma.js` turns these columns into numbers on every read. The return that finishes a line refunds the remainder.
+**Consequences**: Add any new decimal sale column to `DECIMAL_FIELDS` in `utils/prisma.js`, and wrap `_sum` results in `Number()`. Credit checks have no 1-kobo tolerance any more. Amounts are kept to 2 decimals in every currency, including those that use 3.

@@ -12,14 +12,11 @@ import { getTransactions } from "@/services/transaction.service";
 import { getMonthlyReport, getStockAlertReport } from "@/services/report.service";
 import { canManage } from "@/lib/permissions";
 import { formatDateTime, formatMoney } from "@/lib/format";
+import { currentMonthIso } from "@/lib/business-date";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
-function localMonth() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 function parseIsoDay(isoDay: string) {
   return new Date(`${isoDay}T12:00:00`);
 }
@@ -33,7 +30,14 @@ export default function Dashboard() {
   } = useAuth();
   const active = useActiveBusiness();
   const manager = canManage(active?.roleInBusiness ?? user?.role);
-  const [month, setMonth] = useState(localMonth);
+  // The month picker defaults to the current month in the active business's time zone;
+  // a pick only applies to the business/zone it was made for, so switching business resets it.
+  const monthScope = `${activeBusinessId}:${active?.timezone}`;
+  const [monthChoice, setMonthChoice] = useState<{
+    scope: string;
+    value: string;
+  } | null>(null);
+  const month = monthChoice?.scope === monthScope ? monthChoice.value : currentMonthIso(active?.timezone);
   const [year, monthNumber] = month.split("-").map(Number);
   const businessQuery = useQuery({
     queryKey: ["business", activeBusinessId],
@@ -113,7 +117,7 @@ export default function Dashboard() {
         tone
       }) => <section className="workspace-panel metric" key={label}><div><p>{label}</p>{businessQuery.isLoading ? <Skeleton className="h-8 w-24" /> : <strong>{value}</strong>}<small>{!manager && tone === "amber" ? t("Available to managers") : caption}</small></div><span className={`metric-icon ${tone}`}><Icon size={21} /></span></section>)}</div>
     {manager && <div className="dashboard-charts"><section className="workspace-panel"><div className="panel-heading"><div><h2>{t("Sales overview")}</h2><p>{t("Daily gross sales for the selected month")}</p></div><label className="sr-only" htmlFor="dashboard-month">{t("Reporting month")}</label><input id="dashboard-month" type="month" value={month} onChange={e => {
-            if (e.target.value) setMonth(e.target.value);
+            if (e.target.value) setMonthChoice({ scope: monthScope, value: e.target.value });
           }} className="workspace-select" /></div>
       {reportQuery.isLoading ? <Skeleton className="h-52" /> : reportQuery.isError ? <ErrorState onRetry={() => reportQuery.refetch()} /> : days.length === 0 ? <p className="workspace-empty">{t("No sales recorded for this month.")}</p> : <><div className="sales-chart" role="img" aria-label={t("Daily sales chart")}><div className="sales-chart-grid" aria-hidden="true" />{days.map((d, i) => <div className="sales-chart-column" key={d.date}><div className="sales-chart-bar" style={{
                 height: `${d.totalAmount / max * 100}%`,
